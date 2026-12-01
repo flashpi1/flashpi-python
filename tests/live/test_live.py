@@ -22,7 +22,7 @@ from collections.abc import Iterator, Mapping
 import pytest
 
 from flashpi import AsyncFlashpi, ConflictError, Flashpi, NotFoundError, UnprocessableEntityError
-from flashpi.types import CreateInvoice, Document
+from flashpi.types import CreateInvoice, Document, Status
 
 API_KEY = os.environ.get("FLASHPI_TEST_API_KEY", "")
 ISSUER_ID = os.environ.get("FLASHPI_DEMO_ISSUER_ID", "")
@@ -92,13 +92,21 @@ def invoice() -> Document:
     return issued[0]
 
 
+def check_status(status: Status) -> None:
+    """Flashpi is operational, and it reports the SRI of both environments."""
+    assert status["status"] == "operational"
+    assert set(status["sri"]) == {"test", "production"}
+    for sri in (status["sri"]["test"], status["sri"]["production"]):
+        assert sri["status"] in ("operational", "degraded", "outage", "unknown")
+
+
 def test_reads_the_api_status(flashpi: Flashpi) -> None:
-    assert flashpi.status.get() == {"status": "operational"}
+    check_status(flashpi.status.get())
 
 
 async def test_reads_the_api_status_on_the_async_client() -> None:
     async with AsyncFlashpi(checked_key(), base_url=BASE_URL) as client:
-        assert await client.status.get() == {"status": "operational"}
+        check_status(await client.status.get())
 
 
 def test_rejects_an_invalid_invoice_with_field_errors_in_spanish(flashpi: Flashpi) -> None:
