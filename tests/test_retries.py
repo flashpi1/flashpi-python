@@ -45,6 +45,7 @@ class TestErrors:
             (400, "malformed_json", BadRequestError),
             (401, "invalid_api_key", AuthenticationError),
             (403, "key_read_only", PermissionDeniedError),
+            (403, "credits_frozen", PermissionDeniedError),
             (404, "not_found", NotFoundError),
             (409, "sequential_already_used", ConflictError),
             (413, "payload_too_large", APIError),
@@ -209,6 +210,15 @@ class TestRetries:
         api = make(problem(503, "demo_issuer_unavailable"))
         with pytest.raises(InternalServerError):
             await api.call("issue", {})
+        assert len(api.sent) == 1
+
+    async def test_does_not_retry_a_402_without_credits(self, make: MakeApi) -> None:
+        api = make(problem(402, "insufficient_credits"))
+        with pytest.raises(APIError) as caught:
+            await api.call("issue", {})
+        assert type(caught.value) is APIError
+        assert caught.value.status == 402
+        assert caught.value.code == "insufficient_credits"
         assert len(api.sent) == 1
 
     async def test_does_not_retry_a_501(self, make: MakeApi) -> None:
