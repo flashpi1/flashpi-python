@@ -13,7 +13,8 @@ from flashpi import AsyncFlashpi
 async def main() -> None:
     async with AsyncFlashpi() as flashpi:
         status = await flashpi.status.get()
-        print(status["status"])
+        # "operational", y el SRI de producción: operational, degraded, outage o unknown
+        print(status["status"], status["sri"]["production"]["status"])
 
         async for document in flashpi.documents.list({"status": "authorized"}):
             print(document["accessKey"])
