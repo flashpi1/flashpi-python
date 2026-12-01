@@ -2360,16 +2360,59 @@ class SendDocumentEmail(TypedDict):
     """No options yet: send an empty object or no body."""
 
 
+SriEnvironmentStatusStatus: TypeAlias = Literal["operational", "degraded", "outage", "unknown"]
+"""`operational`: both web services answered in the latest check. `degraded`: they answered, the
+slower one in 3 seconds or more. `outage`: two checks in a row failed (no answer within 10
+seconds, an HTTP error or an unexpected answer); while the SRI does not answer, Flashpi keeps
+the documents and retries them. `unknown`: no recent check (none answered yet, or the latest
+is more than 5 minutes old)."""
+
+
+class SriEnvironmentStatus(TypedDict):
+    """Availability of one SRI environment's web services, as Flashpi checks them every minute
+    from its servers: the reception service's WSDL and a query of the authorization service
+    that creates nothing."""
+
+    status: SriEnvironmentStatusStatus
+    """`operational`: both web services answered in the latest check. `degraded`: they answered,
+    the slower one in 3 seconds or more. `outage`: two checks in a row failed (no answer
+    within 10 seconds, an HTTP error or an unexpected answer); while the SRI does not answer,
+    Flashpi keeps the documents and retries them. `unknown`: no recent check (none answered
+    yet, or the latest is more than 5 minutes old)."""
+
+    since: str | None
+    """Since when `status` holds; null while it is `unknown`. Format: date-time."""
+
+    checkedAt: str | None
+    """When the latest check finished; null before the first one. Format: date-time."""
+
+    latencyMs: int | None
+    """The slower web service's answer time in the latest check, in milliseconds; null when the
+    status is `outage` or `unknown`, or when the latest check failed."""
+
+
+class SriStatus(TypedDict):
+    """Availability of the SRI per environment: `test` is the pruebas environment (documents of
+    test keys), `production` the production one (documents of live keys)."""
+
+    test: SriEnvironmentStatus
+
+    production: SriEnvironmentStatus
+
+
 StatusStatus: TypeAlias = Literal["operational"]
-"""Overall status of Flashpi."""
+"""Overall status of Flashpi: `operational` whenever the API answers."""
 
 
 class Status(TypedDict):
-    """Public status of the Flashpi API. Components and SRI notices are on the status page,
-    https://flashpi.com.ec/status."""
+    """Public status of the Flashpi API and of the SRI. The status page,
+    https://flashpi.com.ec/status, also shows the console, the docs and the notices."""
 
     status: StatusStatus
-    """Overall status of Flashpi."""
+    """Overall status of Flashpi: `operational` whenever the API answers."""
+
+    sri: SriStatus
+    """Availability of the SRI's web services per environment."""
 
 
 class UpdateEstablishment(TypedDict):
