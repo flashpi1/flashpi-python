@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2](https://github.com/flashpi1/flashpi-python/compare/v0.2.1...v0.2.2) (2026-12-01)
+
+
+### Bug fixes
+
+* **types:** export SriStatus and SriEnvironmentStatus from flashpi.types ([18824ce](https://github.com/flashpi1/flashpi-python/commit/18824cea08c1683d4270bbb7d45c61790a9daf34))
+* **types:** sync the API contract of 2026-12-01 ([44e373f](https://github.com/flashpi1/flashpi-python/commit/44e373f9107f41cf66e4527281db56aecf963c1d))
+
 ## [0.2.1](https://github.com/flashpi1/flashpi-python/compare/v0.2.0...v0.2.1) (2026-11-25)
 
 
