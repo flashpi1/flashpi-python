@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.3](https://github.com/flashpi1/flashpi-python/compare/v0.2.2...v0.2.3) (2026-12-01)
+
+
+### Bug fixes
+
+* **types:** add the billing error codes insufficient_credits and credits_frozen ([ca2209a](https://github.com/flashpi1/flashpi-python/commit/ca2209aebf5bac916fdd797f50c7a8e321496068))
+* **types:** add the billing error codes insufficient_credits and credits_frozen ([137f3d8](https://github.com/flashpi1/flashpi-python/commit/137f3d85117234771ef1583bcd41e3a7e76a285f))
+
 ## [0.2.2](https://github.com/flashpi1/flashpi-python/compare/v0.2.1...v0.2.2) (2026-12-01)
 
 
