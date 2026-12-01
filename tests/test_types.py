@@ -22,12 +22,21 @@ from flashpi.types import (
     EventType,
     FieldError,
     FieldErrorCode,
+    IssuerOnboardingHolder,
     Problem,
+    SriEnvironmentStatus,
+    SriStatus,
+    Status,
     ThinWebhookEvent,
     WebhookEndpointVerificationEventData,
     WebhookEvent,
 )
-from flashpi.types._generated import CertificateWarningCode, DocumentFailureCode, EventThinType
+from flashpi.types._generated import (
+    CertificateWarningCode,
+    DocumentFailureCode,
+    EventThinType,
+    SriEnvironmentStatusStatus,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTRACT: dict[str, Any] = json.loads((ROOT / "openapi" / "openapi.json").read_text("utf-8"))
@@ -86,6 +95,22 @@ def test_a_certificate_always_carries_its_warnings() -> None:
     assert CertificateWarning.__required_keys__ == {"code", "message"}
 
 
+def test_an_onboarding_holder_always_carries_its_company_and_job_title() -> None:
+    assert IssuerOnboardingHolder.__required_keys__ == {
+        "commonName",
+        "organization",
+        "companyName",
+        "jobTitle",
+    }
+
+
+def test_the_status_always_carries_the_sri_of_each_environment() -> None:
+    assert Status.__required_keys__ == {"status", "sri"}
+    assert SriStatus.__required_keys__ == {"test", "production"}
+    assert SriEnvironmentStatus.__required_keys__ == {"status", "since", "checkedAt", "latencyMs"}
+    assert get_args(SriEnvironmentStatusStatus) == ("operational", "degraded", "outage", "unknown")
+
+
 def test_every_public_name_is_exported() -> None:
     for name in flashpi.types.__all__:
         assert getattr(flashpi.types, name) is not None
@@ -127,6 +152,28 @@ def reads_certificate_warnings(certificate: Certificate) -> list[str]:
     return [f"{warning['code']}: {warning['message']}" for warning in certificate["warnings"]]
 
 
+def names_the_company_of_a_holder(holder: IssuerOnboardingHolder) -> str | None:
+    assert_type(holder["organization"], str | None)
+    assert_type(holder["companyName"], str | None)
+    assert_type(holder["jobTitle"], str | None)
+    company = holder["companyName"]
+    return f"{company} ({holder['jobTitle']})" if company and holder["jobTitle"] else company
+
+
+def reads_the_sri_status(status: Status) -> dict[str, str]:
+    assert_type(status["sri"], SriStatus)
+    readings: dict[str, str] = {}
+    for name, sri in (("test", status["sri"]["test"]), ("production", status["sri"]["production"])):
+        assert_type(sri, SriEnvironmentStatus)
+        assert_type(sri["status"], SriEnvironmentStatusStatus)
+        assert_type(sri["since"], str | None)
+        assert_type(sri["checkedAt"], str | None)
+        assert_type(sri["latencyMs"], int | None)
+        latency = "" if sri["latencyMs"] is None else f" {sri['latencyMs']} ms"
+        readings[name] = sri["status"] + latency
+    return readings
+
+
 def keeps_field_error_codes_open(error: FieldError, problem: Problem) -> None:
     assert_type(error["code"], ApiFieldErrorCode)
     code: ApiFieldErrorCode = "a_code_added_later"
@@ -164,4 +211,28 @@ def test_the_static_checks_run() -> None:
         '{"id": "1", "status": "accepted", "warnings": [{"code": "ruc_mismatch", "message": "M"}]}'
     )
     assert reads_certificate_warnings(certificate) == ["ruc_mismatch: M"]
+    holder: IssuerOnboardingHolder = {
+        "commonName": "MARIA PEREZ",
+        "organization": "SECURITY DATA S.A.",
+        "companyName": "SUPERMERCADOS LA PRADERA S.A.",
+        "jobTitle": "REPRESENTANTE LEGAL",
+    }
+    assert names_the_company_of_a_holder(holder) == (
+        "SUPERMERCADOS LA PRADERA S.A. (REPRESENTANTE LEGAL)"
+    )
+    person: IssuerOnboardingHolder = {
+        "commonName": "MARIA PEREZ",
+        "organization": None,
+        "companyName": None,
+        "jobTitle": None,
+    }
+    assert names_the_company_of_a_holder(person) is None
+    status: Status = json.loads(
+        '{"status": "operational", "sri": {'
+        '"test": {"status": "degraded", "since": "2026-11-27T19:02:11.000Z",'
+        ' "checkedAt": "2026-11-27T19:30:05.000Z", "latencyMs": 3140},'
+        ' "production": {"status": "unknown", "since": null, "checkedAt": null,'
+        ' "latencyMs": null}}}'
+    )
+    assert reads_the_sri_status(status) == {"test": "degraded 3140 ms", "production": "unknown"}
     assert xml["kind"] is None

@@ -43,6 +43,11 @@ class IssuerOnboardings(SyncAPIResource):
     `verifying` until it is `ready` (Flashpi reads the holder, RUC and SRI data) or `rejected`,
     review the prefill, then complete it.
 
+    `onboarding["certificate"]["holder"]` has the holder's name (`commonName`), the company the
+    certificate states (`companyName`) and the holder's job title (`jobTitle`). Show
+    `companyName` as the company: `organization` is the subject's raw O, which some CAs fill with
+    their own name.
+
     Needs an account-scoped API key with read_write access.
     """
 

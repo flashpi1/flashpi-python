@@ -1,4 +1,4 @@
-"""The API's own status. It needs no API key."""
+"""The status of the API and of the SRI. It needs no API key."""
 
 from functools import cached_property
 from typing import Unpack
@@ -10,10 +10,12 @@ from flashpi.types import Status
 
 
 class StatusResource(SyncAPIResource):
-    """The API's own status (Node: `Status`, exported as `StatusResource`)."""
+    """The status of the API and of the SRI (Node: `Status`, exported as `StatusResource`)."""
 
     def get(self, **options: Unpack[RequestOptions]) -> Status:
-        """Whether Flashpi is operational."""
+        """Whether Flashpi is operational, and the availability of the SRI's web services in each
+        environment (`sri["test"]` for test keys, `sri["production"]` for live keys), which Flashpi
+        checks every minute: `operational`, `degraded`, `outage` or `unknown`."""
         return self._request(RequestSpec[Status](method="GET", path="/v1/status", options=options))
 
     @cached_property
@@ -28,10 +30,12 @@ class StatusResourceWithResponse:
 
 
 class AsyncStatusResource(AsyncAPIResource):
-    """The API's own status, for `AsyncFlashpi`."""
+    """The status of the API and of the SRI, for `AsyncFlashpi`."""
 
     async def get(self, **options: Unpack[RequestOptions]) -> Status:
-        """Whether Flashpi is operational."""
+        """Whether Flashpi is operational, and the availability of the SRI's web services in each
+        environment (`sri["test"]` for test keys, `sri["production"]` for live keys), which Flashpi
+        checks every minute: `operational`, `degraded`, `outage` or `unknown`."""
         return await self._request(
             RequestSpec[Status](method="GET", path="/v1/status", options=options)
         )
