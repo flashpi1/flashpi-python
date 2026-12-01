@@ -1779,6 +1779,8 @@ ErrorCode: TypeAlias = Literal[
     "sandbox_not_enabled",
     "demo_issuer_quota_exceeded",
     "demo_issuer_unavailable",
+    "insufficient_credits",
+    "credits_frozen",
     "account_suspended",
 ]
 """Stable machine-readable error code, the same in every language. Branch on it, never on `type`,

@@ -176,17 +176,18 @@ except APIError as error:
     raise
 ```
 
-| Class                      | Status | Example `code`s                                                                   |
-| -------------------------- | ------ | --------------------------------------------------------------------------------- |
-| `BadRequestError`          | 400    | `malformed_json`, `invalid_idempotency_key`                                       |
-| `AuthenticationError`      | 401    | `authentication_required`, `invalid_api_key`                                      |
-| `PermissionDeniedError`    | 403    | `key_read_only`, `key_scope_mismatch`, `ip_not_allowed`, `live_key_required`      |
-| `NotFoundError`            | 404    | `not_found`                                                                       |
-| `ConflictError`            | 409    | `sequential_already_used`, `ride_not_available`, `webhook_endpoint_limit_reached` |
-| `UnprocessableEntityError` | 422    | `validation_failed`, `total_mismatch`                                             |
-| `RateLimitError`           | 429    | `demo_issuer_quota_exceeded`, `account_email_limit_reached`                       |
-| `InternalServerError`      | 5xx    | `internal_error`                                                                  |
-| `APIConnectionError`       | —      | no answer (network); `APITimeoutError` when it timed out                          |
+| Class                      | Status | Example `code`s                                                                                |
+| -------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
+| `BadRequestError`          | 400    | `malformed_json`, `invalid_idempotency_key`                                                    |
+| `AuthenticationError`      | 401    | `authentication_required`, `invalid_api_key`                                                   |
+| `APIError`                 | 402    | `insufficient_credits`                                                                         |
+| `PermissionDeniedError`    | 403    | `key_read_only`, `key_scope_mismatch`, `ip_not_allowed`, `live_key_required`, `credits_frozen` |
+| `NotFoundError`            | 404    | `not_found`                                                                                    |
+| `ConflictError`            | 409    | `sequential_already_used`, `ride_not_available`, `webhook_endpoint_limit_reached`              |
+| `UnprocessableEntityError` | 422    | `validation_failed`, `total_mismatch`                                                          |
+| `RateLimitError`           | 429    | `demo_issuer_quota_exceeded`, `account_email_limit_reached`                                    |
+| `InternalServerError`      | 5xx    | `internal_error`                                                                               |
+| `APIConnectionError`       | —      | no answer (network); `APITimeoutError` when it timed out                                       |
 
 All of them derive from `FlashpiError`. Some errors carry extra members in `error.problem`, such
 as `documentId`, `limit`, `resetsAt` or `rideStatus`. For Spanish messages:
@@ -232,6 +233,10 @@ An `AsyncFlashpi` call whose task is cancelled raises `asyncio.CancelledError`, 
 
 Daily limits (such as the demo issuer's quota) are not retried: they are raised as a
 `RateLimitError` with `retry_after` in seconds.
+
+A 402 `insufficient_credits` (the account has no credits left for a live document; test
+documents stay free) and a 403 `credits_frozen` (the account's credits are on hold while Flashpi
+reviews a payment; contact soporte@flashpi.com.ec) are not retried either.
 
 ## Webhooks
 
