@@ -302,9 +302,24 @@ async def test_sends_its_operation(make: MakeApi, case: Case) -> None:
     assert ("idempotency-key" in request.headers) == (case.method == "POST")
 
 
-async def test_returns_the_api_status(make: MakeApi) -> None:
-    api = make(json_response({"status": "operational"}))
-    assert await api.op("status.get") == {"status": "operational"}
+async def test_returns_the_api_status_with_the_sri_of_each_environment(make: MakeApi) -> None:
+    test = {
+        "status": "operational",
+        "since": "2026-11-27T19:02:11.000Z",
+        "checkedAt": "2026-11-27T19:30:05.000Z",
+        "latencyMs": 140,
+    }
+    production = {"status": "unknown", "since": None, "checkedAt": None, "latencyMs": None}
+    api = make(
+        json_response({"status": "operational", "sri": {"test": test, "production": production}})
+    )
+    status = await api.op("status.get")
+    assert status["sri"] == {"test": test, "production": production}
+    assert (status["sri"]["test"]["latencyMs"], status["sri"]["production"]["status"]) == (
+        140,
+        "unknown",
+    )
+    assert api.sent[0].url.path == "/v1/status"
 
 
 async def test_walks_every_event_across_pages_with_the_same_filters(make: MakeApi) -> None:
@@ -896,6 +911,44 @@ class TestIssuerOnboardings:
         with pytest.raises(FlashpiError, match="password"):
             await api.op("issuer_onboardings.create", {"file": P12})
         assert api.sent == []
+
+    @pytest.mark.parametrize(
+        ("name", "args", "status_code"),
+        [
+            ("create", ({"file": P12, "password": "x"},), 202),
+            ("get", (ONBOARDING,), 200),
+        ],
+    )
+    async def test_reads_the_company_and_job_title_of_the_holder(
+        self, make: MakeApi, name: str, args: tuple[Any, ...], status_code: int
+    ) -> None:
+        holder = {
+            "commonName": "MARIA PEREZ",
+            "organization": "SECURITY DATA S.A.",
+            "companyName": "SUPERMERCADOS LA PRADERA S.A.",
+            "jobTitle": "REPRESENTANTE LEGAL",
+        }
+        api = make(
+            json_response({"id": ONBOARDING, "certificate": {"holder": holder}}, status_code)
+        )
+        onboarding = await api.op(f"issuer_onboardings.{name}", *args)
+        read = onboarding["certificate"]["holder"]
+        assert (read["companyName"], read["jobTitle"]) == (
+            "SUPERMERCADOS LA PRADERA S.A.",
+            "REPRESENTANTE LEGAL",
+        )
+        assert read["organization"] == "SECURITY DATA S.A."
+
+    async def test_reads_a_holder_with_no_company_or_job_title(self, make: MakeApi) -> None:
+        holder = {
+            "commonName": "MARIA PEREZ",
+            "organization": None,
+            "companyName": None,
+            "jobTitle": None,
+        }
+        api = make(json_response({"id": ONBOARDING, "certificate": {"holder": holder}}))
+        onboarding = await api.op("issuer_onboardings.get", ONBOARDING)
+        assert onboarding["certificate"]["holder"] == holder
 
     @pytest.mark.parametrize(
         ("name", "args"),
