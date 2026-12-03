@@ -123,7 +123,9 @@ class CertificateRevocation(TypedDict):
     blockedReason: CertificateRevocationBlockedReason | None
 
 
-CertificateStatus: TypeAlias = Literal["processing", "accepted", "rejected"]
+CertificateStatus: TypeAlias = Literal["processing", "accepted", "rejected", "deleted"]
+"""`deleted`: deleted by the customer. Its .p12 and password are gone; the certificate never
+signs again and its revocation is not checked anymore."""
 
 
 CertificateWarningCode: TypeAlias = Literal["ruc_mismatch"]
@@ -146,7 +148,8 @@ class CertificateWarning(TypedDict):
 class Certificate(TypedDict):
     """An issuer's .p12 signing certificate. Flashpi checks the upload asynchronously
     (`processing`, then `accepted` or `rejected`); the file and its password are never
-    returned."""
+    returned. A deleted certificate (`deleted`) keeps its public data, so the documents it
+    signed stay explainable, and never signs again."""
 
     id: str
     """Format: uuid."""
@@ -163,6 +166,8 @@ class Certificate(TypedDict):
     onboarding (POST /v1/issuer-onboardings). False for one uploaded for one mode."""
 
     status: CertificateStatus
+    """`deleted`: deleted by the customer. Its .p12 and password are gone; the certificate never
+    signs again and its revocation is not checked anymore."""
 
     usable: bool
     """Whether it signs documents now: accepted, within its validity and not blocked."""
@@ -195,6 +200,9 @@ class Certificate(TypedDict):
     """Warnings about an accepted certificate (empty when there are none). A test certificate
     that is not for the issuer's RUC is accepted with `ruc_mismatch`."""
 
+    deletedAt: str | None
+    """When it was deleted (status `deleted`); null otherwise. Format: date-time."""
+
     createdAt: str
     """Format: date-time."""
 
@@ -212,6 +220,7 @@ CertificateEventType: TypeAlias = Literal[
     "certificate.blocked",
     "certificate.revoked",
     "certificate.reactivated",
+    "certificate.deleted",
 ]
 
 
@@ -685,6 +694,23 @@ class CreateEstablishment(TypedDict):
     """Address of the establishment (dirección del establecimiento)."""
 
 
+class CreateExport(TypedDict):
+    """Exports one issuer's documents of the API key's mode issued between two dates: a ZIP with
+    the authorized XML and the RIDE (PDF) of each authorized document and an index CSV. Issue
+    dates are calendar dates in Ecuador (UTC-5), both inclusive: at most one year
+    (`2025-01-01` to `2025-12-31`), `issueDateFrom` on or before `issueDateTo`, and none after
+    today."""
+
+    issuerId: str
+    """The issuer whose documents are exported. Format: uuid."""
+
+    issueDateFrom: str
+    """First issue date (inclusive). Format: date."""
+
+    issueDateTo: str
+    """Last issue date (inclusive). Format: date."""
+
+
 class CreateInvoice(TypedDict):
     """An invoice (factura). Send quantities, prices and tax rates; Flashpi computes the line
     subtotals, the taxes per rate, the tip and the total with the SRI rounding rules."""
@@ -976,6 +1002,7 @@ CreateWebhookEndpointEnabledEventsItem: TypeAlias = Literal[
     "certificate.blocked",
     "certificate.revoked",
     "certificate.reactivated",
+    "certificate.deleted",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -985,6 +1012,8 @@ CreateWebhookEndpointEnabledEventsItem: TypeAlias = Literal[
     "document.email.failed",
     "account.email_paused",
     "account.email_resumed",
+    "export.completed",
+    "export.failed",
     "*",
 ]
 
@@ -1753,6 +1782,7 @@ ErrorCode: TypeAlias = Literal[
     "establishment_already_exists",
     "emission_point_already_exists",
     "resource_in_use",
+    "certificate_in_use",
     "issuer_onboarding_not_ready",
     "issuer_onboarding_expired",
     "issuer_onboarding_completed",
@@ -1771,6 +1801,9 @@ ErrorCode: TypeAlias = Literal[
     "email_sending_paused",
     "test_recipient_not_allowed",
     "platform_email_limit_reached",
+    "export_in_progress",
+    "export_not_ready",
+    "export_expired",
     "webhook_endpoint_disabled",
     "webhook_endpoint_already_verified",
     "webhook_endpoint_not_verified",
@@ -1827,7 +1860,102 @@ class EstablishmentsListQuery(TypedDict):
     """The `pagination.nextCursor` of the previous page. Omit it for the first page."""
 
 
-Event: TypeAlias = DocumentEvent | CertificateEvent | AccountEvent
+ExportEnvironment: TypeAlias = Literal["test", "live"]
+"""Mode of the documents."""
+
+
+ExportStatus: TypeAlias = Literal["queued", "processing", "completed", "failed", "expired"]
+"""`queued` (waiting to be built), `processing` (being built; see `processedCount`), `completed`
+(the ZIP is ready until `expiresAt`), `failed` (see `failureCode`; create another export) or
+`expired` (the ZIP was deleted 7 days after it was built)."""
+
+
+class Export(TypedDict):
+    """A bulk export of one issuer's documents of one mode, by issue date. Flashpi builds it in
+    the background (`queued`, then `processing`); once `completed`, GET
+    /v1/exports/{id}/download gives a short-lived link to its ZIP for 7 days, after which it
+    is `expired`. The `export.completed` and `export.failed` events report the outcome."""
+
+    id: str
+    """Format: uuid."""
+
+    issuerId: str
+    """Format: uuid."""
+
+    environment: ExportEnvironment
+    """Mode of the documents."""
+
+    status: ExportStatus
+    """`queued` (waiting to be built), `processing` (being built; see `processedCount`),
+    `completed` (the ZIP is ready until `expiresAt`), `failed` (see `failureCode`; create
+    another export) or `expired` (the ZIP was deleted 7 days after it was built)."""
+
+    issueDateFrom: str
+    """Format: date."""
+
+    issueDateTo: str
+    """Format: date."""
+
+    documentCount: int | None
+    """Documents of the issuer, mode and dates in any status (the rows of index.csv); null until
+    the build starts."""
+
+    processedCount: int
+    """Documents the build went through so far (progress while `processing`)."""
+
+    xmlCount: int | None
+    """Authorized XML files in the ZIP; null until completed."""
+
+    pdfCount: int | None
+    """RIDE PDFs in the ZIP; null until completed. A document whose RIDE is missing has its XML
+    only, and index.csv says why."""
+
+    sizeBytes: int | None
+    """Size of the ZIP in bytes; null until completed. Format: int64."""
+
+    failureCode: str | None
+    """Why it `failed`: `build_failed` (the ZIP could not be built after 3 attempts); null
+    otherwise."""
+
+    createdAt: str
+    """Format: date-time."""
+
+    startedAt: str | None
+    """When the current (or last) build started. Format: date-time."""
+
+    completedAt: str | None
+    """Format: date-time."""
+
+    expiresAt: str | None
+    """Until when the ZIP can be downloaded (7 days); null until completed. Format: date-time."""
+
+
+ExportEventEnvironment: TypeAlias = Literal["test", "live"]
+"""Mode of the resource."""
+
+
+ExportEventType: TypeAlias = Literal["export.completed", "export.failed"]
+
+
+class ExportEvent(TypedDict):
+    """An event about a bulk export of an issuer's documents: `data` is the Export as the API
+    returned it when the event happened (texts in English)."""
+
+    id: str
+    """Format: uuid."""
+
+    type: ExportEventType
+
+    environment: ExportEventEnvironment
+    """Mode of the resource."""
+
+    createdAt: str
+    """Format: date-time."""
+
+    data: Export
+
+
+Event: TypeAlias = DocumentEvent | CertificateEvent | AccountEvent | ExportEvent
 """Something that happened to a resource. The webhook body is this same object (without `data`
 for thin endpoints), and `id` is its webhook-id header."""
 
@@ -1861,6 +1989,7 @@ EventThinType: TypeAlias = Literal[
     "certificate.blocked",
     "certificate.revoked",
     "certificate.reactivated",
+    "certificate.deleted",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -1870,6 +1999,8 @@ EventThinType: TypeAlias = Literal[
     "document.email.failed",
     "account.email_paused",
     "account.email_resumed",
+    "export.completed",
+    "export.failed",
 ]
 
 
@@ -1906,6 +2037,7 @@ EventsListQueryType: TypeAlias = Literal[
     "certificate.blocked",
     "certificate.revoked",
     "certificate.reactivated",
+    "certificate.deleted",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -1915,6 +2047,8 @@ EventsListQueryType: TypeAlias = Literal[
     "document.email.failed",
     "account.email_paused",
     "account.email_resumed",
+    "export.completed",
+    "export.failed",
 ]
 
 
@@ -1938,6 +2072,54 @@ class EventsListQuery(TypedDict):
 
     certificateId: NotRequired[str]
     """Only events of this certificate. Format: uuid."""
+
+
+class ExportDownload(TypedDict):
+    """A link to download the ZIP of a completed export, straight from storage. It works for 5
+    minutes (a download that started finishes); ask for a new one whenever you need it. Send
+    no Authorization header with it."""
+
+    url: str
+    """Format: uri."""
+
+    expiresAt: str
+    """When the link stops working. Format: date-time."""
+
+    filename: str
+    """The name the ZIP downloads as."""
+
+
+class ExportList(TypedDict):
+    """A page of exports, newest first."""
+
+    data: list[Export]
+
+    pagination: Pagination
+
+
+ExportsListQueryStatus: TypeAlias = Literal[
+    "queued",
+    "processing",
+    "completed",
+    "failed",
+    "expired",
+]
+
+
+class ExportsListQuery(TypedDict):
+    """The query of `exportsList` (GET /v1/exports)."""
+
+    limit: NotRequired[int]
+    """Maximum number of items to return. Default: `20`."""
+
+    cursor: NotRequired[str]
+    """The `pagination.nextCursor` of the previous page. Omit it for the first page."""
+
+    issuerId: NotRequired[str]
+    """Only exports of this issuer. Format: uuid."""
+
+    status: NotRequired[ExportsListQueryStatus]
+    """Only exports in this status."""
 
 
 FieldErrorCode: TypeAlias = Literal[
@@ -2117,6 +2299,8 @@ class IssuerOnboardingPrefill(TypedDict):
     tradeName: str | None
 
     headOfficeAddress: str | None
+    """The SRI's head office address, else the address the certificate states (with its city),
+    when the SRI gives none."""
 
     taxProfile: IssuerOnboardingPrefillTaxProfile
 
@@ -2473,6 +2657,7 @@ UpdateWebhookEndpointEnabledEventsItem: TypeAlias = Literal[
     "certificate.blocked",
     "certificate.revoked",
     "certificate.reactivated",
+    "certificate.deleted",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2482,6 +2667,8 @@ UpdateWebhookEndpointEnabledEventsItem: TypeAlias = Literal[
     "document.email.failed",
     "account.email_paused",
     "account.email_resumed",
+    "export.completed",
+    "export.failed",
     "*",
 ]
 
@@ -2533,6 +2720,7 @@ WebhookDeliveryEventType: TypeAlias = Literal[
     "certificate.blocked",
     "certificate.revoked",
     "certificate.reactivated",
+    "certificate.deleted",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2542,6 +2730,8 @@ WebhookDeliveryEventType: TypeAlias = Literal[
     "document.email.failed",
     "account.email_paused",
     "account.email_resumed",
+    "export.completed",
+    "export.failed",
 ]
 
 
@@ -2643,6 +2833,7 @@ WebhookDeliveryDetailEventType: TypeAlias = Literal[
     "certificate.blocked",
     "certificate.revoked",
     "certificate.reactivated",
+    "certificate.deleted",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2652,6 +2843,8 @@ WebhookDeliveryDetailEventType: TypeAlias = Literal[
     "document.email.failed",
     "account.email_paused",
     "account.email_resumed",
+    "export.completed",
+    "export.failed",
 ]
 
 
@@ -2738,6 +2931,7 @@ WebhookEndpointEnabledEventsItem: TypeAlias = Literal[
     "certificate.blocked",
     "certificate.revoked",
     "certificate.reactivated",
+    "certificate.deleted",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2747,6 +2941,8 @@ WebhookEndpointEnabledEventsItem: TypeAlias = Literal[
     "document.email.failed",
     "account.email_paused",
     "account.email_resumed",
+    "export.completed",
+    "export.failed",
     "*",
 ]
 
@@ -2903,6 +3099,7 @@ WebhookEndpointsDeliveriesListQueryEventType: TypeAlias = Literal[
     "certificate.blocked",
     "certificate.revoked",
     "certificate.reactivated",
+    "certificate.deleted",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2912,6 +3109,8 @@ WebhookEndpointsDeliveriesListQueryEventType: TypeAlias = Literal[
     "document.email.failed",
     "account.email_paused",
     "account.email_resumed",
+    "export.completed",
+    "export.failed",
 ]
 
 
