@@ -45,6 +45,7 @@ def uses_the_sync_client(flashpi: Flashpi, invoice: CreateInvoice, note: CreateC
     assert_type(flashpi.issuers.establishments.emission_points.get("i", "e", "p"), EmissionPoint)
     upload: CertificateUpload = {"file": b"...", "password": "secret"}
     assert_type(flashpi.issuers.certificates.upload("id", upload), Certificate)
+    assert_type(flashpi.issuers.certificates.delete("i", "c"), Certificate)
     assert_type(flashpi.issuer_onboardings.create(upload), IssuerOnboarding)
     assert_type(flashpi.issuer_onboardings.complete("id"), CompletedIssuerOnboarding)
     assert_type(flashpi.webhook_endpoints.get_secret("id"), WebhookEndpointSecret)
@@ -70,6 +71,7 @@ async def uses_the_async_client(flashpi: AsyncFlashpi, invoice: CreateInvoice) -
     assert_type(await flashpi.issuers.with_response.list(), APIResponse[AsyncPage[Issuer]])
     assert_type(await flashpi.documents.pdf("id"), bytes)
     assert_type(await flashpi.webhook_endpoints.delete("id"), None)
+    assert_type(await flashpi.issuers.certificates.delete("i", "c"), Certificate)
     async for document in flashpi.documents.list({"issuerId": "id"}):
         assert_type(document, Document)
 

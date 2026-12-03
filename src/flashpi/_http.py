@@ -252,8 +252,10 @@ def plan(config: ClientConfig, spec: RequestSpec[Any]) -> Plan:
             document_id = recoverable_document(spec, failure)
             if document_id is not None:
                 return (yield from recover_document(call, document_id))
-            # A DELETE retried after a lost answer finds the resource already gone.
-            if spec.method == "DELETE" and failure.status == 404:
+            # A DELETE retried after a lost answer finds the resource already gone. Not one that
+            # returns the resource (a certificate's): the API answers its retries 200 again, so
+            # a 404 there means it never existed, and None is not the resource.
+            if spec.method == "DELETE" and spec.response_type == "none" and failure.status == 404:
                 return deleted(spec.method, call.url, failure)
             # This call's earlier attempt is still running on the API (a sync issue whose answer
             # was lost): wait for it with the same key while the call has time left. These checks

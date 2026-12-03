@@ -324,3 +324,18 @@ class TestDeleteRetriedAfterALostAnswer:
         api = make(problem(404, "not_found"))
         with pytest.raises(NotFoundError):
             await api.call("delete", ID)
+
+    async def test_raises_a_404_on_a_retried_delete_that_returns_the_resource(
+        self, make: MakeApi
+    ) -> None:
+        # Deleting a deleted certificate answers 200 with it again: a 404 means it never existed.
+        api = make(httpx.ConnectError("socket hang up"), problem(404, "not_found"))
+        with pytest.raises(NotFoundError):
+            await api.op("issuers.certificates.delete", ID, OTHER_ID)
+        assert len(api.sent) == 2
+
+    async def test_returns_the_deleted_certificate_a_retry_finds(self, make: MakeApi) -> None:
+        deleted = {"id": OTHER_ID, "status": "deleted", "deletedAt": "2026-12-02T15:04:11.218Z"}
+        api = make(httpx.ConnectError("socket hang up"), json_response(deleted))
+        assert await api.op("issuers.certificates.delete", ID, OTHER_ID) == deleted
+        assert len(api.sent) == 2

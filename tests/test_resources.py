@@ -19,6 +19,7 @@ from flashpi import (
     APITimeoutError,
     ConflictError,
     FlashpiError,
+    InternalServerError,
     PermissionDeniedError,
     RateLimitError,
 )
@@ -189,6 +190,12 @@ CASES = [
         "GET",
         f"/v1/issuers/{ISSUER}/certificates/{CERTIFICATE}",
     ),
+    Case(
+        "issuers.certificates.delete",
+        (ISSUER, CERTIFICATE),
+        "DELETE",
+        f"/v1/issuers/{ISSUER}/certificates/{CERTIFICATE}",
+    ),
     Case("issuer_onboardings.get", (ONBOARDING,), "GET", f"/v1/issuer-onboardings/{ONBOARDING}"),
     Case(
         "issuer_onboardings.complete",
@@ -277,11 +284,11 @@ CASES = [
 ]
 
 
-def test_covers_the_45_operations_of_the_api() -> None:
+def test_covers_the_46_operations_of_the_api() -> None:
     # issuers.certificates.upload, issuer_onboardings.create, documents.xml and documents.pdf
     # have their own tests below; test_operations.py checks every one against the contract.
     operations = {(case.method, case.path) for case in CASES}
-    assert len(operations) + 4 == 45
+    assert len(operations) + 4 == 46
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.label or case.name)
@@ -835,7 +842,22 @@ ISSUER_CALLS: list[tuple[str, tuple[Any, ...], Callable[[], httpx.Response]]] = 
     ("issuers.certificates.upload", (ISSUER, {"file": P12, "password": "x"}), empty_object),
     ("issuers.certificates.list", (ISSUER,), empty_page),
     ("issuers.certificates.get", (ISSUER, CERTIFICATE), empty_object),
+    ("issuers.certificates.delete", (ISSUER, CERTIFICATE), empty_object),
 ]
+
+
+def certificate_body(status: str = "accepted", deleted_at: str | None = None) -> dict[str, Any]:
+    """A certificate as the API returns it (only the members the tests read)."""
+    return {
+        "id": CERTIFICATE,
+        "issuerId": ISSUER,
+        "environment": "test",
+        "allModes": False,
+        "status": status,
+        "usable": status == "accepted",
+        "warnings": [],
+        "deletedAt": deleted_at,
+    }
 
 
 class TestIssuers:
@@ -872,12 +894,69 @@ class TestIssuers:
         certificate = await api.op("issuers.certificates.get", ISSUER, CERTIFICATE)
         assert certificate["warnings"] == [warning]
 
+    async def test_deletes_a_certificate_and_returns_it_deleted(self, make: MakeApi) -> None:
+        deleted = certificate_body("deleted", "2026-12-02T15:04:11.218Z")
+        api = make(json_response(deleted))
+        certificate = await api.op("issuers.certificates.delete", ISSUER, CERTIFICATE)
+        assert certificate == deleted
+        assert (certificate["status"], certificate["deletedAt"]) == (
+            "deleted",
+            "2026-12-02T15:04:11.218Z",
+        )
+        assert not certificate["usable"]
+        request = api.sent[0]
+        assert (request.method, request.url.path) == (
+            "DELETE",
+            f"/v1/issuers/{ISSUER}/certificates/{CERTIFICATE}",
+        )
+        assert request.content == b""
+        assert "idempotency-key" not in request.headers
+
+    async def test_reads_a_certificate_that_is_not_deleted_with_a_null_deleted_at(
+        self, make: MakeApi
+    ) -> None:
+        api = make(json_response(certificate_body()))
+        certificate = await api.op("issuers.certificates.get", ISSUER, CERTIFICATE)
+        assert (certificate["status"], certificate["deletedAt"]) == ("accepted", None)
+
+    async def test_keeps_a_certificate_status_this_package_does_not_know(
+        self, make: MakeApi
+    ) -> None:
+        api = make(json_response(certificate_body("archived")))
+        certificate = await api.op("issuers.certificates.get", ISSUER, CERTIFICATE)
+        assert certificate["status"] == "archived"
+
+    async def test_raises_certificate_in_use_as_a_conflict_error_without_retrying(
+        self, make: MakeApi
+    ) -> None:
+        api = make(problem(409, "certificate_in_use"))
+        with pytest.raises(ConflictError) as caught:
+            await api.op("issuers.certificates.delete", ISSUER, CERTIFICATE)
+        assert caught.value.code == "certificate_in_use"
+        assert len(api.sent) == 1
+
+    async def test_retries_a_delete_whose_p12_is_not_erased_yet(
+        self, make: MakeApi, clock: Clock
+    ) -> None:
+        deleted = certificate_body("deleted", "2026-12-02T15:04:11.218Z")
+        api = make(problem(503, "service_unavailable"), json_response(deleted))
+        assert await api.op("issuers.certificates.delete", ISSUER, CERTIFICATE) == deleted
+        assert [request.method for request in api.sent] == ["DELETE", "DELETE"]
+        assert clock.elapsed > 0
+
+    async def test_raises_service_unavailable_once_the_retries_run_out(self, make: MakeApi) -> None:
+        api = make(problem(503, "service_unavailable"), max_retries=0)
+        with pytest.raises(InternalServerError) as caught:
+            await api.op("issuers.certificates.delete", ISSUER, CERTIFICATE)
+        assert (caught.value.status, caught.value.code) == (503, "service_unavailable")
+
     @pytest.mark.parametrize(
         ("name", "args"),
         [
             ("issuers.update", (ISSUER, EMPTY)),
             ("issuers.establishments.create", (ISSUER, EMPTY)),
             ("issuers.certificates.upload", (ISSUER, {"file": P12, "password": "x"})),
+            ("issuers.certificates.delete", (ISSUER, CERTIFICATE)),
         ],
     )
     async def test_raises_live_key_required_as_a_permission_error(
