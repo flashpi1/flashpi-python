@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/flashpi1/flashpi-python/compare/v0.2.3...v0.3.0) (2026-12-03)
+
+
+### Features
+
+* bulk exports and certificate deletion ([376d4a1](https://github.com/flashpi1/flashpi-python/commit/376d4a15d0d03d32cb2df83ba5c16b902f6b9a93))
+* **certificates:** delete a certificate ([ba0184c](https://github.com/flashpi1/flashpi-python/commit/ba0184ce7cc75451da426a039049909ccdf44b02))
+* **exports:** add the bulk exports of an issuer's documents ([0767420](https://github.com/flashpi1/flashpi-python/commit/0767420155952224766db00649a37247cc04e183))
+
 ## [0.2.3](https://github.com/flashpi1/flashpi-python/compare/v0.2.2...v0.2.3) (2026-12-01)
 
 
