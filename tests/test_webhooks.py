@@ -22,7 +22,7 @@ from flashpi import (
     unwrap_webhook,
     verify_webhook_signature,
 )
-from flashpi.types import ThinWebhookEvent, WebhookEvent
+from flashpi.types import Certificate, Export, ThinWebhookEvent, WebhookEvent
 from tests.support import TEST_KEY, secret_in_frames
 
 
@@ -329,6 +329,52 @@ class TestUnwrapWebhook:
         )
         assert event["type"] == "invoice.authorized"
         assert "data" not in event
+
+    @pytest.mark.parametrize(
+        ("event_type", "data"),
+        [
+            (
+                "certificate.deleted",
+                {"id": "cert_1", "status": "deleted", "deletedAt": "2026-12-02T15:04:11.218Z"},
+            ),
+            (
+                "export.completed",
+                {"id": "exp_1", "status": "completed", "xmlCount": 120, "failureCode": None},
+            ),
+            (
+                "export.failed",
+                {
+                    "id": "exp_1",
+                    "status": "failed",
+                    "xmlCount": None,
+                    "failureCode": "build_failed",
+                },
+            ),
+        ],
+    )
+    def test_returns_the_certificate_deletion_and_export_events(
+        self, event_type: str, data: dict[str, Any]
+    ) -> None:
+        sent = {
+            "id": STANDARD.id,
+            "type": event_type,
+            "environment": "live",
+            "createdAt": "2026-12-02T15:05:40.000Z",
+            "data": data,
+        }
+        body = json.dumps(sent)
+        key = base64.b64decode(STANDARD.secret.removeprefix("whsec_"))
+        headers = headers_of(STANDARD, sign(key, STANDARD, body.encode()))
+        event = unwrap_webhook(body, headers, STANDARD.secret, now=at(STANDARD))
+        assert event == sent
+        if event["type"] == "export.completed" or event["type"] == "export.failed":
+            assert_type(event["data"], Export)
+            assert event["data"]["status"] == event["type"].removeprefix("export.")
+        elif event["type"] == "certificate.deleted":
+            assert_type(event["data"], Certificate)
+            assert event["data"]["deletedAt"] == "2026-12-02T15:04:11.218Z"
+        else:
+            pytest.fail(f"unexpected {event['type']}")
 
     def test_raises_before_parsing_when_the_signature_is_wrong(self) -> None:
         check = lambda: unwrap_webhook(  # noqa: E731
