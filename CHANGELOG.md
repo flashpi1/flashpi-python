@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/flashpi1/flashpi-python/compare/v0.3.0...v0.3.1) (2026-12-03)
+
+
+### Bug fixes
+
+* **types:** add the certificate and SRI rule error codes ([c5ad4dc](https://github.com/flashpi1/flashpi-python/commit/c5ad4dc6dc95528a37b781e09ba860866dbad270))
+* **types:** the error codes of the SRI rules checked at issue ([24ef57f](https://github.com/flashpi1/flashpi-python/commit/24ef57f9fbae26a328fe83a3953fe766b3172888))
+
 ## [0.3.0](https://github.com/flashpi1/flashpi-python/compare/v0.2.3...v0.3.0) (2026-12-03)
 
 
