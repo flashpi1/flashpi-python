@@ -323,9 +323,10 @@ class Certificates(SyncAPIResource):
         self, issuer_id: str, certificate_id: str, **options: Unpack[RequestOptions]
     ) -> Certificate:
         """Deletes the .p12 and its password at once and returns the certificate, now `deleted`
-        (with `deletedAt`). It never signs again: until another certificate is accepted, new
-        documents of the issuer end `failed` (`certificate_required`). Its public data stays, so
-        the documents it signed stay explainable. Raises the `certificate.deleted` event.
+        (with `deletedAt`). It never signs again: until another certificate is accepted, issuing
+        for the issuer raises a ConflictError `certificate_required`, and its documents created
+        before and not signed yet end `failed` with that code. Its public data stays, so the
+        documents it signed stay explainable. Raises the `certificate.deleted` event.
         Deleting a deleted certificate changes nothing.
 
         Refused while documents are being signed with it or while it is still `processing`
@@ -566,9 +567,10 @@ class AsyncCertificates(AsyncAPIResource):
         self, issuer_id: str, certificate_id: str, **options: Unpack[RequestOptions]
     ) -> Certificate:
         """Deletes the .p12 and its password at once and returns the certificate, now `deleted`
-        (with `deletedAt`). It never signs again: until another certificate is accepted, new
-        documents of the issuer end `failed` (`certificate_required`). Its public data stays, so
-        the documents it signed stay explainable. Raises the `certificate.deleted` event.
+        (with `deletedAt`). It never signs again: until another certificate is accepted, issuing
+        for the issuer raises a ConflictError `certificate_required`, and its documents created
+        before and not signed yet end `failed` with that code. Its public data stays, so the
+        documents it signed stay explainable. Raises the `certificate.deleted` event.
         Deleting a deleted certificate changes nothing.
 
         Refused while documents are being signed with it or while it is still `processing`

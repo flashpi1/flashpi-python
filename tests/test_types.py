@@ -36,6 +36,7 @@ from flashpi.types import (
     ThinWebhookEvent,
     WebhookEndpointVerificationEventData,
     WebhookEvent,
+    Withholding,
 )
 from flashpi.types._generated import (
     CertificateStatus,
@@ -120,6 +121,31 @@ def test_knows_the_codes_and_events_of_exports_and_certificate_deletion() -> Non
     assert get_args(CertificateStatus) == ("processing", "accepted", "rejected", "deleted")
     statuses = ("queued", "processing", "completed", "failed", "expired")
     assert get_args(ExportStatus) == statuses
+
+
+# Pyright refuses these assignments if a code is missing from its union, or if an income tax
+# withholding needed its rate.
+CERTIFICATE_ERROR_CODES: list[ErrorCode] = [
+    "certificate_required",
+    "certificate_expired",
+    "certificate_not_yet_valid",
+    "certificate_blocked",
+    "certificate_revoked",
+]
+SRI_RULE_FIELD_ERROR_CODES: list[FieldErrorCode] = [
+    "final_consumer_limit_exceeded",
+    "date_mismatch",
+    "modified_document_not_authorized",
+    "final_consumer_invoice",
+    "credit_exceeds_invoice",
+]
+INCOME_TAX_WITHOUT_RATE: Withholding = {"tax": "income_tax", "code": "312", "taxableBase": "1.00"}
+
+
+def test_knows_the_certificate_and_sri_rule_codes_and_the_optional_rate() -> None:
+    assert set(CERTIFICATE_ERROR_CODES) <= set(get_args(ErrorCode))
+    assert set(SRI_RULE_FIELD_ERROR_CODES) <= set(get_args(FieldErrorCode))
+    assert "rate" in Withholding.__optional_keys__
 
 
 def test_an_export_always_carries_every_member() -> None:
