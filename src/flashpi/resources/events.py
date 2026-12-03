@@ -1,4 +1,4 @@
-"""Events: what happened to documents, certificates and email sending, newest first."""
+"""Events: what happened to documents, certificates, email sending and exports, newest first."""
 
 from functools import cached_property
 from typing import Unpack
@@ -24,7 +24,7 @@ def get_spec(event_id: str, options: RequestOptions) -> RequestSpec[Event]:
 
 
 class Events(SyncAPIResource):
-    """Events: what happened to documents, certificates and email sending, newest first."""
+    """Events: what happened to documents, certificates, email sending and exports, newest first."""
 
     def list(
         self, params: EventListParams | None = None, **options: Unpack[RequestOptions]
@@ -49,7 +49,7 @@ class EventsWithResponse:
 
 
 class AsyncEvents(AsyncAPIResource):
-    """Events: what happened to documents, certificates and email sending, newest first."""
+    """Events: what happened to documents, certificates, email sending and exports, newest first."""
 
     def list(
         self, params: EventListParams | None = None, **options: Unpack[RequestOptions]

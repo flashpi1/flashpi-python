@@ -23,6 +23,7 @@ from .documents import (
     Withholdings,
 )
 from .events import AsyncEvents, Events
+from .exports import AsyncExports, Exports
 from .issuer_onboardings import AsyncIssuerOnboardings, IssuerOnboardings
 from .issuers import (
     AsyncCertificates,
@@ -51,6 +52,7 @@ __all__ = [
     "AsyncEmissionPoints",
     "AsyncEstablishments",
     "AsyncEvents",
+    "AsyncExports",
     "AsyncInvoices",
     "AsyncIssuerOnboardings",
     "AsyncIssuers",
@@ -68,6 +70,7 @@ __all__ = [
     "EmissionPoints",
     "Establishments",
     "Events",
+    "Exports",
     "Invoices",
     "IssuerOnboardings",
     "Issuers",

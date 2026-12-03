@@ -14,6 +14,7 @@ from flashpi.types import (
     CertificateUpload,
     CompletedIssuerOnboarding,
     CreateCreditNote,
+    CreateExport,
     CreateInvoice,
     CreateWithholding,
     Document,
@@ -21,6 +22,8 @@ from flashpi.types import (
     DocumentXml,
     EmissionPoint,
     Event,
+    Export,
+    ExportDownload,
     Issuer,
     IssuerOnboarding,
     Status,
@@ -52,6 +55,16 @@ def uses_the_sync_client(flashpi: Flashpi, invoice: CreateInvoice, note: CreateC
     assert_type(flashpi.webhook_endpoints.deliveries.replay("w", "d"), WebhookDeliveryDetail)
     assert_type(flashpi.events.get("id"), Event)
     assert_type(flashpi.status.get(language="es"), Status)
+    new_export: CreateExport = {
+        "issuerId": "i",
+        "issueDateFrom": "2026-11-01",
+        "issueDateTo": "2026-11-30",
+    }
+    assert_type(flashpi.exports.create(new_export, idempotency_key="export-1"), Export)
+    assert_type(flashpi.exports.list({"issuerId": "i", "status": "completed"}), Page[Export])
+    assert_type(flashpi.exports.get("id"), Export)
+    assert_type(flashpi.exports.download_link("id"), ExportDownload)
+    assert_type(flashpi.exports.with_response.download_link("id"), APIResponse[ExportDownload])
     for document in flashpi.documents.list():
         assert_type(document, Document)
 
@@ -61,6 +74,8 @@ def uses_the_sync_client(flashpi: Flashpi, invoice: CreateInvoice, note: CreateC
     flashpi.status.get(language="fr")  # pyright: ignore[reportArgumentType]
     flashpi.status.get(retries=1)  # pyright: ignore[reportCallIssue]
     flashpi.issuers.get()  # pyright: ignore[reportCallIssue]
+    flashpi.exports.list({"status": "done"})  # pyright: ignore[reportArgumentType]
+    flashpi.exports.create({"issuerId": "i"})  # pyright: ignore[reportArgumentType]
 
 
 async def uses_the_async_client(flashpi: AsyncFlashpi, invoice: CreateInvoice) -> None:
@@ -72,6 +87,11 @@ async def uses_the_async_client(flashpi: AsyncFlashpi, invoice: CreateInvoice) -
     assert_type(await flashpi.documents.pdf("id"), bytes)
     assert_type(await flashpi.webhook_endpoints.delete("id"), None)
     assert_type(await flashpi.issuers.certificates.delete("i", "c"), Certificate)
+    assert_type(await flashpi.exports.get("id"), Export)
+    assert_type(await flashpi.exports.download_link("id"), ExportDownload)
+    assert_type(flashpi.exports.list(), AsyncPaginator[Export])
+    async for export in flashpi.exports.list({"issuerId": "id"}):
+        assert_type(export, Export)
     async for document in flashpi.documents.list({"issuerId": "id"}):
         assert_type(document, Document)
 
