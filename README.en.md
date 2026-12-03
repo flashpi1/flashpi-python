@@ -5,8 +5,9 @@ Ecuador's SRI.
 
 [Español](https://github.com/flashpi1/flashpi-python/blob/main/README.md)
 
-- The 45 operations of the API: the six document types, documents (XML, RIDE PDF, email),
-  issuers with establishments, emission points and .p12 certificates, webhooks and events.
+- The 50 operations of the API: the six document types, documents (XML, RIDE PDF, email), ZIP
+  exports, issuers with establishments, emission points and .p12 certificates, webhooks and
+  events.
 - A sync client (`Flashpi`) and an async one (`AsyncFlashpi`, asyncio) with the same methods.
 - Types (`TypedDict`) generated from the API's OpenAPI document, so your editor and type checker
   know every field.
@@ -138,6 +139,51 @@ Path(f"{invoice['accessKey']}.pdf").write_bytes(pdf)
 flashpi.documents.send_email(invoice["id"])  # emails the RIDE and XML to the buyer again
 ```
 
+## Exports
+
+An export puts in one ZIP the authorized XML and the RIDE of each authorized document of an
+issuer issued between two dates (Ecuador dates, both inclusive, up to one year), plus an
+`index.csv` of every document of those dates, in any status. It is free: it uses no credits. It
+exports the documents of your key's mode (test or live).
+
+```python
+export = flashpi.exports.create(
+    {"issuerId": "<your issuer's id>", "issueDateFrom": "2026-11-01", "issueDateTo": "2026-11-30"}
+)
+print(export["status"])  # "queued"; then "processing", and "completed" or "failed" at the end
+```
+
+Flashpi builds it in the background. To know when it is done, listen to the `export.completed`
+and `export.failed` webhooks (their `data` is the export), or read it with
+`flashpi.exports.get(export["id"])`. An issuer has one export queued or being built per mode at
+most (`ConflictError` `export_in_progress`), and
+`flashpi.exports.list({"issuerId": ..., "status": "completed"})` lists the exports, newest
+first.
+
+Once it is `completed`, `download_link()` gives you the ZIP's link (`url`, `expiresAt` and
+`filename`); the SDK does not download the file for you. Fetch it with a plain HTTP request,
+**without** the `Authorization` header: the link carries its own signature and goes straight to
+storage, which must never get your API key.
+
+```python
+from pathlib import Path
+
+import httpx
+
+link = flashpi.exports.download_link(export["id"])
+with httpx.stream("GET", link["url"]) as response:  # no Authorization, no API key
+    response.raise_for_status()
+    with Path(link["filename"]).open("wb") as file:
+        for chunk in response.iter_bytes():
+            file.write(chunk)
+```
+
+The link works for 5 minutes (a download that started finishes): ask for a new one whenever you
+need it, while the ZIP is kept, 7 days after it was built. Before the export is ready, or when it
+failed, `download_link()` raises a `ConflictError` `export_not_ready`; once the ZIP was deleted,
+an `APIError` 410 `export_expired`. More in
+[Export documents](https://flashpi.com.ec/docs/en/exports/).
+
 ## Lists and pagination
 
 A list call returns a page. A `for` loop walks every page, fetching them as you go:
@@ -176,18 +222,19 @@ except APIError as error:
     raise
 ```
 
-| Class                      | Status | Example `code`s                                                                                |
-| -------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
-| `BadRequestError`          | 400    | `malformed_json`, `invalid_idempotency_key`                                                    |
-| `AuthenticationError`      | 401    | `authentication_required`, `invalid_api_key`                                                   |
-| `APIError`                 | 402    | `insufficient_credits`                                                                         |
-| `PermissionDeniedError`    | 403    | `key_read_only`, `key_scope_mismatch`, `ip_not_allowed`, `live_key_required`, `credits_frozen` |
-| `NotFoundError`            | 404    | `not_found`                                                                                    |
-| `ConflictError`            | 409    | `sequential_already_used`, `ride_not_available`, `webhook_endpoint_limit_reached`              |
-| `UnprocessableEntityError` | 422    | `validation_failed`, `total_mismatch`                                                          |
-| `RateLimitError`           | 429    | `demo_issuer_quota_exceeded`, `account_email_limit_reached`                                    |
-| `InternalServerError`      | 5xx    | `internal_error`                                                                               |
-| `APIConnectionError`       | —      | no answer (network); `APITimeoutError` when it timed out                                       |
+| Class                      | Status | Example `code`s                                                                                         |
+| -------------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| `BadRequestError`          | 400    | `malformed_json`, `invalid_idempotency_key`                                                             |
+| `AuthenticationError`      | 401    | `authentication_required`, `invalid_api_key`                                                            |
+| `APIError`                 | 402    | `insufficient_credits`                                                                                  |
+| `PermissionDeniedError`    | 403    | `key_read_only`, `key_scope_mismatch`, `ip_not_allowed`, `live_key_required`, `credits_frozen`          |
+| `NotFoundError`            | 404    | `not_found`                                                                                             |
+| `ConflictError`            | 409    | `sequential_already_used`, `ride_not_available`, `webhook_endpoint_limit_reached`, `export_in_progress` |
+| `APIError`                 | 410    | `export_expired`                                                                                        |
+| `UnprocessableEntityError` | 422    | `validation_failed`, `total_mismatch`                                                                   |
+| `RateLimitError`           | 429    | `demo_issuer_quota_exceeded`, `account_email_limit_reached`                                             |
+| `InternalServerError`      | 5xx    | `internal_error`                                                                                        |
+| `APIConnectionError`       | —      | no answer (network); `APITimeoutError` when it timed out                                                |
 
 All of them derive from `FlashpiError`. Some errors carry extra members in `error.problem`, such
 as `documentId`, `limit`, `resetsAt` or `rideStatus`. For Spanish messages:
@@ -391,6 +438,15 @@ To **renew an issuer's signature** for test and live mode at once, run the same 
 new .p12: Flashpi recognizes the RUC (`existingIssuer`) and `complete()` with no data adds the
 certificate. `flashpi.issuers.certificates.upload(issuer_id, {"file": ..., "password": ...})`,
 instead, uploads a certificate for the mode of the key you use only (test or live).
+
+To **delete a certificate** Flashpi should no longer keep (a signature you replaced or one you
+uploaded by mistake), call `flashpi.issuers.certificates.delete(issuer_id, certificate_id)`.
+Flashpi erases the .p12 and its password at once and returns the certificate with `status`
+`deleted` and `deletedAt`; its public data stays, so the documents it signed stay explainable.
+The issuer cannot sign until another certificate is accepted: when replacing a signature, upload
+the new one first. While documents are being signed with it, or while it is still `processing`,
+it raises a `ConflictError` `certificate_in_use`: try again in a few minutes. More in
+[Delete a certificate](https://flashpi.com.ec/docs/en/certificates/#delete-a-certificate).
 
 ## Options
 
