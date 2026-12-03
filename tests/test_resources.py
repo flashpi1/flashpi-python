@@ -25,7 +25,7 @@ from flashpi import (
     RateLimitError,
     UnprocessableEntityError,
 )
-from flashpi.types import CreateInvoice
+from flashpi.types import CreateInvoice, CreateWithholding
 from tests.conftest import MakeApi
 from tests.support import (
     ID,
@@ -466,6 +466,53 @@ class TestIssuingDocuments:
         payments = sent_json(api.sent[0])["payments"]
         assert payments == [{"method": "credit_card", "amount": "10.00"}, {"method": "cash"}]
         assert "amount" not in payments[1]
+
+    async def test_sends_an_income_tax_withholding_without_its_rate(self, make: MakeApi) -> None:
+        api = make(json_response(document_body(), 202))
+        body: CreateWithholding = {
+            "issuerId": ISSUER,
+            "establishment": "001",
+            "emissionPoint": "001",
+            "subject": {
+                "idType": "ruc",
+                "id": "0990000000001",
+                "name": "Distribuidora del Pacífico S.A.",
+                "relatedParty": False,
+            },
+            "supportingDocuments": [
+                {
+                    "taxSupportCode": "01",
+                    "documentTypeCode": "01",
+                    "number": "001-002-000004567",
+                    "issueDate": "2026-10-10",
+                    "subtotal": "1000.00",
+                    "total": "1150.00",
+                    "taxes": [{"type": "vat", "rate": "15", "taxableBase": "1000.00"}],
+                    "withholdings": [
+                        {"tax": "income_tax", "code": "312", "taxableBase": "1000.00"}
+                    ],
+                    "payments": [{"method": "other_financial_system", "amount": "1150.00"}],
+                }
+            ],
+        }
+        await api.op("withholdings.create", body)
+        withholding = sent_json(api.sent[0])["supportingDocuments"][0]["withholdings"][0]
+        assert withholding == {"tax": "income_tax", "code": "312", "taxableBase": "1000.00"}
+
+    async def test_lists_the_sri_rule_codes_of_a_credit_note_together(self, make: MakeApi) -> None:
+        errors = [
+            {"field": "modifiedDocument.number", "code": "modified_document_not_authorized"},
+            {"field": "modifiedDocument.issueDate", "code": "date_mismatch"},
+            {"field": "modifiedDocument.number", "code": "final_consumer_invoice"},
+            {"field": "modifiedDocument.number", "code": "credit_exceeds_invoice"},
+        ]
+        errors = [{**error, "message": "Rule"} for error in errors]
+        api = make(problem(422, "validation_failed", {"errors": errors}))
+        with pytest.raises(UnprocessableEntityError) as caught:
+            await api.op("credit_notes.create", {})
+        assert caught.value.code == "validation_failed"
+        assert caught.value.errors == errors
+        assert len(api.sent) == 1
 
     async def test_sends_a_body_that_is_not_a_dict_as_it_is(self, make: MakeApi) -> None:
         api = make(json_response({}, 202))
