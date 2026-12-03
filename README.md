@@ -469,9 +469,10 @@ Para **eliminar un certificado** que Flashpi ya no debe guardar (una firma que r
 que subiste por error), llama a `flashpi.issuers.certificates.delete(issuer_id, certificate_id)`.
 Flashpi borra el .p12 y su contraseña de inmediato y devuelve el certificado con `status`
 `deleted` y `deletedAt`; sus datos públicos quedan, para que los comprobantes que firmó sigan
-siendo explicables. El emisor no firma hasta que se acepte otro certificado: si reemplazas una
-firma, sube primero la nueva. Mientras se firman comprobantes con él, o mientras sigue en
-`processing`, lanza un `ConflictError` `certificate_in_use`: intenta de nuevo en unos minutos.
+siendo explicables. El emisor no firma hasta que se acepte otro certificado, y emitir lanza un
+`ConflictError` `certificate_required`: si reemplazas una firma, sube primero la nueva. Mientras se
+firman comprobantes con él, o mientras sigue en `processing`, lanza un `ConflictError`
+`certificate_in_use`: intenta de nuevo en unos minutos.
 Más en [Eliminar un certificado](https://flashpi.com.ec/docs/certificates/#eliminar-un-certificado).
 
 ## Opciones

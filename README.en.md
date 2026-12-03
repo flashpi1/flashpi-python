@@ -464,9 +464,10 @@ To **delete a certificate** Flashpi should no longer keep (a signature you repla
 uploaded by mistake), call `flashpi.issuers.certificates.delete(issuer_id, certificate_id)`.
 Flashpi erases the .p12 and its password at once and returns the certificate with `status`
 `deleted` and `deletedAt`; its public data stays, so the documents it signed stay explainable.
-The issuer cannot sign until another certificate is accepted: when replacing a signature, upload
-the new one first. While documents are being signed with it, or while it is still `processing`,
-it raises a `ConflictError` `certificate_in_use`: try again in a few minutes. More in
+The issuer cannot sign until another certificate is accepted, and issuing raises a
+`ConflictError` `certificate_required`: when replacing a signature, upload the new one first.
+While documents are being signed with it, or while it is still `processing`, it raises a
+`ConflictError` `certificate_in_use`: try again in a few minutes. More in
 [Delete a certificate](https://flashpi.com.ec/docs/en/certificates/#delete-a-certificate).
 
 ## Options
