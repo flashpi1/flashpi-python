@@ -251,6 +251,7 @@ def test_each_list_query_is_a_typed_dict_of_optional_members() -> None:
         "emissionPointsList",
         "establishmentsList",
         "eventsList",
+        "exportsList",
         "issuersList",
         "webhookEndpointsDeliveriesList",
         "webhookEndpointsList",
@@ -270,6 +271,7 @@ def test_events_are_a_union_discriminated_by_type() -> None:
         _generated.DocumentEvent,
         _generated.CertificateEvent,
         _generated.AccountEvent,
+        _generated.ExportEvent,
     ]
     mapping: dict[str, str] = SCHEMAS["Event"]["discriminator"]["mapping"]
     for event_type, target in mapping.items():

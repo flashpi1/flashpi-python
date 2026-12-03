@@ -15,12 +15,15 @@ import httpx
 import pytest
 
 from flashpi import (
+    APIError,
     APIResponse,
     APITimeoutError,
     ConflictError,
     FlashpiError,
+    InternalServerError,
     PermissionDeniedError,
     RateLimitError,
+    UnprocessableEntityError,
 )
 from flashpi.types import CreateInvoice
 from tests.conftest import MakeApi
@@ -48,6 +51,7 @@ DOCUMENT = "doc_1"
 ENDPOINT = "whe_1"
 DELIVERY = "del_1"
 EVENT = "evt_1"
+EXPORT = "exp_1"
 
 NO_BODY: Any = object()
 
@@ -89,6 +93,23 @@ CASES = [
         reply=empty_page,
     ),
     Case("events.get", (EVENT,), "GET", f"/v1/events/{EVENT}"),
+    Case(
+        "exports.create",
+        ({"issuerId": ISSUER, "issueDateFrom": "2026-11-01", "issueDateTo": "2026-11-30"},),
+        "POST",
+        "/v1/exports",
+        body={"issuerId": ISSUER, "issueDateFrom": "2026-11-01", "issueDateTo": "2026-11-30"},
+    ),
+    Case(
+        "exports.list",
+        ({"issuerId": ISSUER, "status": "completed"},),
+        "GET",
+        "/v1/exports",
+        query={"issuerId": ISSUER, "status": "completed"},
+        reply=empty_page,
+    ),
+    Case("exports.get", (EXPORT,), "GET", f"/v1/exports/{EXPORT}"),
+    Case("exports.download_link", (EXPORT,), "GET", f"/v1/exports/{EXPORT}/download"),
     Case("invoices.create", ({"a": 1},), "POST", "/v1/invoices", body={"a": 1}),
     Case("credit_notes.create", ({"a": 1},), "POST", "/v1/credit-notes", body={"a": 1}),
     Case("debit_notes.create", ({"a": 1},), "POST", "/v1/debit-notes", body={"a": 1}),
@@ -189,6 +210,12 @@ CASES = [
         "GET",
         f"/v1/issuers/{ISSUER}/certificates/{CERTIFICATE}",
     ),
+    Case(
+        "issuers.certificates.delete",
+        (ISSUER, CERTIFICATE),
+        "DELETE",
+        f"/v1/issuers/{ISSUER}/certificates/{CERTIFICATE}",
+    ),
     Case("issuer_onboardings.get", (ONBOARDING,), "GET", f"/v1/issuer-onboardings/{ONBOARDING}"),
     Case(
         "issuer_onboardings.complete",
@@ -277,11 +304,11 @@ CASES = [
 ]
 
 
-def test_covers_the_45_operations_of_the_api() -> None:
+def test_covers_the_50_operations_of_the_api() -> None:
     # issuers.certificates.upload, issuer_onboardings.create, documents.xml and documents.pdf
     # have their own tests below; test_operations.py checks every one against the contract.
     operations = {(case.method, case.path) for case in CASES}
-    assert len(operations) + 4 == 45
+    assert len(operations) + 4 == 50
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.label or case.name)
@@ -835,7 +862,22 @@ ISSUER_CALLS: list[tuple[str, tuple[Any, ...], Callable[[], httpx.Response]]] = 
     ("issuers.certificates.upload", (ISSUER, {"file": P12, "password": "x"}), empty_object),
     ("issuers.certificates.list", (ISSUER,), empty_page),
     ("issuers.certificates.get", (ISSUER, CERTIFICATE), empty_object),
+    ("issuers.certificates.delete", (ISSUER, CERTIFICATE), empty_object),
 ]
+
+
+def certificate_body(status: str = "accepted", deleted_at: str | None = None) -> dict[str, Any]:
+    """A certificate as the API returns it (only the members the tests read)."""
+    return {
+        "id": CERTIFICATE,
+        "issuerId": ISSUER,
+        "environment": "test",
+        "allModes": False,
+        "status": status,
+        "usable": status == "accepted",
+        "warnings": [],
+        "deletedAt": deleted_at,
+    }
 
 
 class TestIssuers:
@@ -872,12 +914,69 @@ class TestIssuers:
         certificate = await api.op("issuers.certificates.get", ISSUER, CERTIFICATE)
         assert certificate["warnings"] == [warning]
 
+    async def test_deletes_a_certificate_and_returns_it_deleted(self, make: MakeApi) -> None:
+        deleted = certificate_body("deleted", "2026-12-02T15:04:11.218Z")
+        api = make(json_response(deleted))
+        certificate = await api.op("issuers.certificates.delete", ISSUER, CERTIFICATE)
+        assert certificate == deleted
+        assert (certificate["status"], certificate["deletedAt"]) == (
+            "deleted",
+            "2026-12-02T15:04:11.218Z",
+        )
+        assert not certificate["usable"]
+        request = api.sent[0]
+        assert (request.method, request.url.path) == (
+            "DELETE",
+            f"/v1/issuers/{ISSUER}/certificates/{CERTIFICATE}",
+        )
+        assert request.content == b""
+        assert "idempotency-key" not in request.headers
+
+    async def test_reads_a_certificate_that_is_not_deleted_with_a_null_deleted_at(
+        self, make: MakeApi
+    ) -> None:
+        api = make(json_response(certificate_body()))
+        certificate = await api.op("issuers.certificates.get", ISSUER, CERTIFICATE)
+        assert (certificate["status"], certificate["deletedAt"]) == ("accepted", None)
+
+    async def test_keeps_a_certificate_status_this_package_does_not_know(
+        self, make: MakeApi
+    ) -> None:
+        api = make(json_response(certificate_body("archived")))
+        certificate = await api.op("issuers.certificates.get", ISSUER, CERTIFICATE)
+        assert certificate["status"] == "archived"
+
+    async def test_raises_certificate_in_use_as_a_conflict_error_without_retrying(
+        self, make: MakeApi
+    ) -> None:
+        api = make(problem(409, "certificate_in_use"))
+        with pytest.raises(ConflictError) as caught:
+            await api.op("issuers.certificates.delete", ISSUER, CERTIFICATE)
+        assert caught.value.code == "certificate_in_use"
+        assert len(api.sent) == 1
+
+    async def test_retries_a_delete_whose_p12_is_not_erased_yet(
+        self, make: MakeApi, clock: Clock
+    ) -> None:
+        deleted = certificate_body("deleted", "2026-12-02T15:04:11.218Z")
+        api = make(problem(503, "service_unavailable"), json_response(deleted))
+        assert await api.op("issuers.certificates.delete", ISSUER, CERTIFICATE) == deleted
+        assert [request.method for request in api.sent] == ["DELETE", "DELETE"]
+        assert clock.elapsed > 0
+
+    async def test_raises_service_unavailable_once_the_retries_run_out(self, make: MakeApi) -> None:
+        api = make(problem(503, "service_unavailable"), max_retries=0)
+        with pytest.raises(InternalServerError) as caught:
+            await api.op("issuers.certificates.delete", ISSUER, CERTIFICATE)
+        assert (caught.value.status, caught.value.code) == (503, "service_unavailable")
+
     @pytest.mark.parametrize(
         ("name", "args"),
         [
             ("issuers.update", (ISSUER, EMPTY)),
             ("issuers.establishments.create", (ISSUER, EMPTY)),
             ("issuers.certificates.upload", (ISSUER, {"file": P12, "password": "x"})),
+            ("issuers.certificates.delete", (ISSUER, CERTIFICATE)),
         ],
     )
     async def test_raises_live_key_required_as_a_permission_error(
@@ -1030,4 +1129,184 @@ class TestWebhookEndpoints:
         api = make(reply())
         result = await api.op_with_response(name, *args)
         assert isinstance(result, APIResponse)
+        assert result.response.request.url.path == api.sent[0].url.path
+
+
+def export_body(status: str = "queued", **members: Any) -> dict[str, Any]:
+    """An export as the API returns it: a queued one, with what `members` changes."""
+    return {
+        "id": EXPORT,
+        "issuerId": ISSUER,
+        "environment": "test",
+        "status": status,
+        "issueDateFrom": "2026-11-01",
+        "issueDateTo": "2026-11-30",
+        "documentCount": None,
+        "processedCount": 0,
+        "xmlCount": None,
+        "pdfCount": None,
+        "sizeBytes": None,
+        "failureCode": None,
+        "createdAt": "2026-12-02T15:04:11.218Z",
+        "startedAt": None,
+        "completedAt": None,
+        "expiresAt": None,
+        **members,
+    }
+
+
+COMPLETED = export_body(
+    "completed",
+    documentCount=124,
+    processedCount=124,
+    xmlCount=120,
+    pdfCount=119,
+    sizeBytes=5_242_880,
+    startedAt="2026-12-02T15:04:12.000Z",
+    completedAt="2026-12-02T15:05:40.000Z",
+    expiresAt="2026-12-09T15:05:40.000Z",
+)
+
+LINK = {
+    "url": "https://flashpi-exports.s3.us-east-1.amazonaws.com/test/a.zip?X-Amz-Signature=abc",
+    "expiresAt": "2026-12-02T15:14:02.000Z",
+    "filename": "flashpi-export-1790000000001-2026-11-01-2026-11-30-test.zip",
+}
+
+NEW_EXPORT = {"issuerId": ISSUER, "issueDateFrom": "2026-11-01", "issueDateTo": "2026-11-30"}
+
+EXPORT_CALLS: list[tuple[str, tuple[Any, ...], Callable[[], httpx.Response]]] = [
+    ("exports.create", (NEW_EXPORT,), empty_object),
+    ("exports.list", (), empty_page),
+    ("exports.get", (EXPORT,), empty_object),
+    ("exports.download_link", (EXPORT,), empty_object),
+]
+
+
+class TestExports:
+    async def test_queues_an_export_with_an_idempotency_key(self, make: MakeApi) -> None:
+        api = make(json_response(export_body(), 202))
+        export = await api.op("exports.create", NEW_EXPORT)
+        assert export == export_body()
+        request = api.sent[0]
+        assert (request.method, request.url.path) == ("POST", "/v1/exports")
+        assert sent_json(request) == NEW_EXPORT
+        assert request.headers["idempotency-key"]
+
+    async def test_sends_the_same_idempotency_key_on_a_retry(self, make: MakeApi) -> None:
+        api = make(httpx.ConnectError("reset"), json_response(export_body(), 202))
+        assert (await api.op("exports.create", NEW_EXPORT))["status"] == "queued"
+        keys = [request.headers["idempotency-key"] for request in api.sent]
+        assert len(keys) == 2
+        assert keys[0] == keys[1]
+
+    async def test_sends_the_callers_idempotency_key(self, make: MakeApi) -> None:
+        api = make(json_response(export_body(), 202))
+        await api.op("exports.create", NEW_EXPORT, idempotency_key="export-2026-11")
+        assert api.sent[0].headers["idempotency-key"] == "export-2026-11"
+
+    async def test_reads_a_queued_export_with_its_nulls(self, make: MakeApi) -> None:
+        api = make(json_response(export_body()))
+        export = await api.op("exports.get", EXPORT)
+        assert api.sent[0].url.path == f"/v1/exports/{EXPORT}"
+        assert export["processedCount"] == 0
+        assert [
+            export["documentCount"],
+            export["xmlCount"],
+            export["pdfCount"],
+            export["sizeBytes"],
+            export["failureCode"],
+            export["startedAt"],
+            export["completedAt"],
+            export["expiresAt"],
+        ] == [None] * 8
+
+    async def test_reads_a_completed_export(self, make: MakeApi) -> None:
+        api = make(json_response(COMPLETED))
+        export = await api.op("exports.get", EXPORT)
+        assert export == COMPLETED
+        assert (export["xmlCount"], export["pdfCount"], export["sizeBytes"]) == (
+            120,
+            119,
+            5_242_880,
+        )
+        assert export["expiresAt"] == "2026-12-09T15:05:40.000Z"
+
+    async def test_reads_a_failed_export_with_its_failure_code(self, make: MakeApi) -> None:
+        failed = export_body(
+            "failed", documentCount=3, processedCount=1, failureCode="build_failed"
+        )
+        api = make(json_response(failed))
+        export = await api.op("exports.get", EXPORT)
+        assert (export["status"], export["failureCode"]) == ("failed", "build_failed")
+
+    async def test_keeps_an_export_status_this_package_does_not_know(self, make: MakeApi) -> None:
+        api = make(json_response(export_body("archived")))
+        assert (await api.op("exports.get", EXPORT))["status"] == "archived"
+
+    async def test_walks_every_export_across_pages_with_the_same_filters(
+        self, make: MakeApi
+    ) -> None:
+        second = export_body("expired", id="exp_2")
+        api = make(page([COMPLETED], "c1"), page([second]))
+        params = {"issuerId": ISSUER, "status": "completed", "limit": 1}
+        first = await api.op("exports.list", params)
+        assert [export["id"] for export in first.data] == [EXPORT]
+        assert [export["id"] for export in await api.iterate(first)] == [EXPORT, "exp_2"]
+        assert [request.url.path for request in api.sent] == ["/v1/exports"] * 2
+        assert [dict(request.url.params) for request in api.sent] == [
+            {"issuerId": ISSUER, "status": "completed", "limit": "1"},
+            {"issuerId": ISSUER, "status": "completed", "limit": "1", "cursor": "c1"},
+        ]
+
+    async def test_returns_only_the_download_link(self, make: MakeApi) -> None:
+        api = make(json_response(LINK))
+        assert await api.op("exports.download_link", EXPORT) == LINK
+        assert len(api.sent) == 1
+        request = api.sent[0]
+        assert (request.method, request.url.path) == ("GET", f"/v1/exports/{EXPORT}/download")
+        assert request.headers["accept"] == "application/json"
+
+    async def test_raises_export_in_progress_as_a_conflict_error_without_retrying(
+        self, make: MakeApi
+    ) -> None:
+        api = make(problem(409, "export_in_progress"))
+        with pytest.raises(ConflictError) as caught:
+            await api.op("exports.create", NEW_EXPORT)
+        assert caught.value.code == "export_in_progress"
+        assert caught.value.idempotency_key == api.sent[0].headers["idempotency-key"]
+        assert len(api.sent) == 1
+
+    async def test_raises_invalid_dates_as_a_validation_error(self, make: MakeApi) -> None:
+        field = {"field": "issueDateTo", "code": "date_too_late", "message": "Too late"}
+        api = make(problem(422, "validation_failed", {"errors": [field]}))
+        with pytest.raises(UnprocessableEntityError) as caught:
+            await api.op("exports.create", NEW_EXPORT)
+        assert caught.value.errors == [field]
+
+    async def test_raises_export_not_ready_as_a_conflict_error(self, make: MakeApi) -> None:
+        api = make(problem(409, "export_not_ready"))
+        with pytest.raises(ConflictError) as caught:
+            await api.op("exports.download_link", EXPORT)
+        assert (caught.value.status, caught.value.code) == (409, "export_not_ready")
+        assert len(api.sent) == 1
+
+    async def test_raises_export_expired_as_an_api_error_without_retrying(
+        self, make: MakeApi
+    ) -> None:
+        api = make(problem(410, "export_expired"))
+        with pytest.raises(APIError) as caught:
+            await api.op("exports.download_link", EXPORT)
+        assert type(caught.value) is APIError
+        assert (caught.value.status, caught.value.code) == (410, "export_expired")
+        assert len(api.sent) == 1
+
+    @pytest.mark.parametrize(("name", "args", "reply"), EXPORT_CALLS)
+    async def test_returns_the_response_with_with_response(
+        self, make: MakeApi, name: str, args: tuple[Any, ...], reply: Callable[[], httpx.Response]
+    ) -> None:
+        api = make(reply())
+        result = await api.op_with_response(name, *args)
+        assert isinstance(result, APIResponse)
+        assert result.request_id == "req_123"
         assert result.response.request.url.path == api.sent[0].url.path

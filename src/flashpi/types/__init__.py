@@ -27,6 +27,7 @@ from ._generated import (
     CreateDebitNote,
     CreateEmissionPoint,
     CreateEstablishment,
+    CreateExport,
     CreateInvoice,
     CreateIssuer,
     CreatePurchaseSettlement,
@@ -64,6 +65,12 @@ from ._generated import (
     Event,
     EventsListQuery,
     EventThin,
+    Export,
+    ExportDownload,
+    ExportEvent,
+    ExportEventType,
+    ExportsListQuery,
+    ExportStatus,
     FieldErrorCode,
     Issuer,
     IssuerBranding,
@@ -128,7 +135,7 @@ Environment: TypeAlias = DocumentEnvironment
 ThinEvent: TypeAlias = EventThin
 """The body of a webhook endpoint in thin mode: the event without `data`."""
 
-EventType: TypeAlias = DocumentEventType | CertificateEventType | AccountEventType
+EventType: TypeAlias = DocumentEventType | CertificateEventType | AccountEventType | ExportEventType
 """Every event type the API sends today. New types may appear: keep a default branch."""
 
 WebhookEvent: TypeAlias = Event | WebhookEndpointVerificationEvent
@@ -189,6 +196,9 @@ CertificateListParams: TypeAlias = CertificatesListQuery
 WebhookEndpointListParams: TypeAlias = WebhookEndpointsListQuery
 """Paging of `webhook_endpoints.list()`."""
 
+ExportListParams: TypeAlias = ExportsListQuery
+"""Filters of `exports.list()`."""
+
 
 class CertificateUpload(TypedDict):
     """A .p12 certificate file and its password, for `issuers.certificates.upload()` and
@@ -240,6 +250,7 @@ __all__ = [
     "CreateDebitNote",
     "CreateEmissionPoint",
     "CreateEstablishment",
+    "CreateExport",
     "CreateInvoice",
     "CreateIssuer",
     "CreatePurchaseSettlement",
@@ -280,6 +291,12 @@ __all__ = [
     "EventListParams",
     "EventThin",
     "EventType",
+    "Export",
+    "ExportDownload",
+    "ExportEvent",
+    "ExportEventType",
+    "ExportListParams",
+    "ExportStatus",
     "FieldError",
     "FieldErrorCode",
     "Issuer",

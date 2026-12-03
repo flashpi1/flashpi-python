@@ -44,6 +44,7 @@ OPERATIONS: dict[str, str] = {
     "certificatesUpload": "issuers.certificates.upload",
     "certificatesList": "issuers.certificates.list",
     "certificatesGet": "issuers.certificates.get",
+    "certificatesDelete": "issuers.certificates.delete",
     "issuerOnboardingsCreate": "issuer_onboardings.create",
     "issuerOnboardingsGet": "issuer_onboardings.get",
     "issuerOnboardingsComplete": "issuer_onboardings.complete",
@@ -71,6 +72,10 @@ OPERATIONS: dict[str, str] = {
     "webhookEndpointsDeliveriesReplay": "webhook_endpoints.deliveries.replay",
     "eventsList": "events.list",
     "eventsGet": "events.get",
+    "exportsCreate": "exports.create",
+    "exportsList": "exports.list",
+    "exportsGet": "exports.get",
+    "exportsDownload": "exports.download_link",
 }
 """Each operationId of the contract and the resource method that sends it."""
 
@@ -190,7 +195,7 @@ def clients() -> Iterator[tuple[Flashpi, AsyncFlashpi]]:
 
 def test_maps_every_operation_of_the_contract_to_its_own_method() -> None:
     assert sorted(OPERATIONS) == sorted(CONTRACT_OPERATIONS)
-    assert len(CONTRACT_OPERATIONS) == 45
+    assert len(CONTRACT_OPERATIONS) == 50
     assert len(set(OPERATIONS.values())) == len(OPERATIONS)
 
 

@@ -160,6 +160,13 @@ def get_certificate(
     return RequestSpec[Certificate](method="GET", path=path, options=options)
 
 
+def delete_certificate(
+    issuer_id: str, certificate_id: str, options: RequestOptions
+) -> RequestSpec[Certificate]:
+    path = path_of(CERTIFICATE, issuer_id, certificate_id)
+    return RequestSpec[Certificate](method="DELETE", path=path, options=options)
+
+
 # Flashpi
 
 
@@ -312,6 +319,24 @@ class Certificates(SyncAPIResource):
     ) -> Certificate:
         return self._request(get_certificate(issuer_id, certificate_id, options))
 
+    def delete(
+        self, issuer_id: str, certificate_id: str, **options: Unpack[RequestOptions]
+    ) -> Certificate:
+        """Deletes the .p12 and its password at once and returns the certificate, now `deleted`
+        (with `deletedAt`). It never signs again: until another certificate is accepted, new
+        documents of the issuer end `failed` (`certificate_required`). Its public data stays, so
+        the documents it signed stay explainable. Raises the `certificate.deleted` event.
+        Deleting a deleted certificate changes nothing.
+
+        Refused while documents are being signed with it or while it is still `processing`
+        (ConflictError `certificate_in_use`: try again in a few minutes). A certificate of both
+        modes (`allModes`) of an issuer with live documents needs a live key
+        (PermissionDeniedError `live_key_required`). A 503 `service_unavailable` means it is
+        deleted but its .p12 is not erased yet: the SDK retries it like any 5xx, and if it still
+        fails, calling `delete()` again finishes it.
+        """
+        return self._request(delete_certificate(issuer_id, certificate_id, options))
+
     @cached_property
     def with_response(self) -> "CertificatesWithResponse":
         """The same methods, returning an `APIResponse` with the HTTP response and request id."""
@@ -323,6 +348,7 @@ class CertificatesWithResponse:
         self.upload = response_wrapper(certificates.upload)
         self.list = response_wrapper(certificates.list)
         self.get = response_wrapper(certificates.get)
+        self.delete = response_wrapper(certificates.delete)
 
 
 class Issuers(SyncAPIResource):
@@ -363,8 +389,8 @@ class Issuers(SyncAPIResource):
     def delete(self, issuer_id: str, **options: Unpack[RequestOptions]) -> None:
         """Deletes an issuer that has no documents and no certificates, with its
         establishments, emission points and issuer-scoped API keys. Otherwise 409
-        `resource_in_use`: certificates cannot be deleted, so an issuer that ever had a .p12
-        (one from `issuer_onboardings` too) stays."""
+        `resource_in_use`: a deleted certificate stays in its history, so an issuer that ever
+        had a .p12 (one from `issuer_onboardings` too) stays."""
         return self._request(delete_issuer(issuer_id, options))
 
     @cached_property
@@ -536,6 +562,24 @@ class AsyncCertificates(AsyncAPIResource):
     ) -> Certificate:
         return await self._request(get_certificate(issuer_id, certificate_id, options))
 
+    async def delete(
+        self, issuer_id: str, certificate_id: str, **options: Unpack[RequestOptions]
+    ) -> Certificate:
+        """Deletes the .p12 and its password at once and returns the certificate, now `deleted`
+        (with `deletedAt`). It never signs again: until another certificate is accepted, new
+        documents of the issuer end `failed` (`certificate_required`). Its public data stays, so
+        the documents it signed stay explainable. Raises the `certificate.deleted` event.
+        Deleting a deleted certificate changes nothing.
+
+        Refused while documents are being signed with it or while it is still `processing`
+        (ConflictError `certificate_in_use`: try again in a few minutes). A certificate of both
+        modes (`allModes`) of an issuer with live documents needs a live key
+        (PermissionDeniedError `live_key_required`). A 503 `service_unavailable` means it is
+        deleted but its .p12 is not erased yet: the SDK retries it like any 5xx, and if it still
+        fails, calling `delete()` again finishes it.
+        """
+        return await self._request(delete_certificate(issuer_id, certificate_id, options))
+
     @cached_property
     def with_response(self) -> "AsyncCertificatesWithResponse":
         """The same methods, returning an `APIResponse` with the HTTP response and request id."""
@@ -547,6 +591,7 @@ class AsyncCertificatesWithResponse:
         self.upload = async_response_wrapper(certificates.upload)
         self.list = async_response_wrapper(certificates.list)
         self.get = async_response_wrapper(certificates.get)
+        self.delete = async_response_wrapper(certificates.delete)
 
 
 class AsyncIssuers(AsyncAPIResource):
@@ -587,8 +632,8 @@ class AsyncIssuers(AsyncAPIResource):
     async def delete(self, issuer_id: str, **options: Unpack[RequestOptions]) -> None:
         """Deletes an issuer that has no documents and no certificates, with its
         establishments, emission points and issuer-scoped API keys. Otherwise 409
-        `resource_in_use`: certificates cannot be deleted, so an issuer that ever had a .p12
-        (one from `issuer_onboardings` too) stays."""
+        `resource_in_use`: a deleted certificate stays in its history, so an issuer that ever
+        had a .p12 (one from `issuer_onboardings` too) stays."""
         return await self._request(delete_issuer(issuer_id, options))
 
     @cached_property

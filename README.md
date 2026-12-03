@@ -5,8 +5,9 @@ Ecuador, para Python.
 
 [English](https://github.com/flashpi1/flashpi-python/blob/main/README.en.md)
 
-- Las 45 operaciones de la API: los seis comprobantes, documentos (XML, RIDE en PDF, correo),
-  emisores con establecimientos, puntos de emisión y certificados .p12, webhooks y eventos.
+- Las 50 operaciones de la API: los seis comprobantes, documentos (XML, RIDE en PDF, correo),
+  exportaciones en ZIP, emisores con establecimientos, puntos de emisión y certificados .p12,
+  webhooks y eventos.
 - Un cliente síncrono (`Flashpi`) y uno asíncrono (`AsyncFlashpi`, asyncio) con los mismos
   métodos.
 - Tipos (`TypedDict`) generados del documento OpenAPI de la API: tu editor y tu verificador de
@@ -140,6 +141,51 @@ Path(f"{invoice['accessKey']}.pdf").write_bytes(pdf)
 flashpi.documents.send_email(invoice["id"])  # reenvía RIDE y XML al correo del comprador
 ```
 
+## Exportaciones
+
+Una exportación reúne en un ZIP el XML autorizado y el RIDE de cada comprobante autorizado de un
+emisor emitido entre dos fechas (fechas de Ecuador, ambas incluidas, hasta un año), más un
+`index.csv` con todos los comprobantes de esas fechas, en cualquier estado. Es gratis: no usa
+créditos. Exporta los comprobantes del ambiente de tu clave (pruebas o producción).
+
+```python
+export = flashpi.exports.create(
+    {"issuerId": "<id de tu emisor>", "issueDateFrom": "2026-11-01", "issueDateTo": "2026-11-30"}
+)
+print(export["status"])  # "queued"; luego "processing" y al final "completed" o "failed"
+```
+
+Flashpi la prepara en segundo plano. Para saber cuándo termina, escucha los webhooks
+`export.completed` y `export.failed` (su `data` es la exportación), o consúltala con
+`flashpi.exports.get(export["id"])`. Un emisor tiene una sola exportación en cola o en
+preparación por ambiente (`ConflictError` `export_in_progress`), y
+`flashpi.exports.list({"issuerId": ..., "status": "completed"})` lista las exportaciones, de la
+más reciente a la más antigua.
+
+Cuando está `completed`, `download_link()` te da el enlace del ZIP (`url`, `expiresAt` y
+`filename`); el SDK no descarga el archivo por ti. Descárgalo con una petición HTTP normal,
+**sin** el encabezado `Authorization`: el enlace lleva su propia firma y va directo al
+almacenamiento, que nunca debe recibir tu clave de API.
+
+```python
+from pathlib import Path
+
+import httpx
+
+link = flashpi.exports.download_link(export["id"])
+with httpx.stream("GET", link["url"]) as response:  # sin Authorization ni tu clave
+    response.raise_for_status()
+    with Path(link["filename"]).open("wb") as file:
+        for chunk in response.iter_bytes():
+            file.write(chunk)
+```
+
+El enlace funciona 5 minutos (una descarga que ya empezó termina): pide uno nuevo cada vez que lo
+necesites, mientras se guarde el ZIP, 7 días después de prepararse. Antes de que la exportación
+esté lista, o si falló, `download_link()` lanza un `ConflictError` `export_not_ready`; cuando el
+ZIP ya se eliminó, un `APIError` 410 `export_expired`. Más en
+[Exportar comprobantes](https://flashpi.com.ec/docs/exports/).
+
 ## Listas y paginación
 
 Una lista devuelve una página. Con `for` recorres todas las páginas, que se piden a medida que
@@ -179,18 +225,19 @@ except APIError as error:
     raise
 ```
 
-| Clase                      | Estado | Ejemplos de `code`                                                                             |
-| -------------------------- | ------ | ---------------------------------------------------------------------------------------------- |
-| `BadRequestError`          | 400    | `malformed_json`, `invalid_idempotency_key`                                                    |
-| `AuthenticationError`      | 401    | `authentication_required`, `invalid_api_key`                                                   |
-| `APIError`                 | 402    | `insufficient_credits`                                                                         |
-| `PermissionDeniedError`    | 403    | `key_read_only`, `key_scope_mismatch`, `ip_not_allowed`, `live_key_required`, `credits_frozen` |
-| `NotFoundError`            | 404    | `not_found`                                                                                    |
-| `ConflictError`            | 409    | `sequential_already_used`, `ride_not_available`, `webhook_endpoint_limit_reached`              |
-| `UnprocessableEntityError` | 422    | `validation_failed`, `total_mismatch`                                                          |
-| `RateLimitError`           | 429    | `demo_issuer_quota_exceeded`, `account_email_limit_reached`                                    |
-| `InternalServerError`      | 5xx    | `internal_error`                                                                               |
-| `APIConnectionError`       | —      | sin respuesta (red); `APITimeoutError` si se agotó el plazo                                    |
+| Clase                      | Estado | Ejemplos de `code`                                                                                      |
+| -------------------------- | ------ | ------------------------------------------------------------------------------------------------------- |
+| `BadRequestError`          | 400    | `malformed_json`, `invalid_idempotency_key`                                                             |
+| `AuthenticationError`      | 401    | `authentication_required`, `invalid_api_key`                                                            |
+| `APIError`                 | 402    | `insufficient_credits`                                                                                  |
+| `PermissionDeniedError`    | 403    | `key_read_only`, `key_scope_mismatch`, `ip_not_allowed`, `live_key_required`, `credits_frozen`          |
+| `NotFoundError`            | 404    | `not_found`                                                                                             |
+| `ConflictError`            | 409    | `sequential_already_used`, `ride_not_available`, `webhook_endpoint_limit_reached`, `export_in_progress` |
+| `APIError`                 | 410    | `export_expired`                                                                                        |
+| `UnprocessableEntityError` | 422    | `validation_failed`, `total_mismatch`                                                                   |
+| `RateLimitError`           | 429    | `demo_issuer_quota_exceeded`, `account_email_limit_reached`                                             |
+| `InternalServerError`      | 5xx    | `internal_error`                                                                                        |
+| `APIConnectionError`       | —      | sin respuesta (red); `APITimeoutError` si se agotó el plazo                                             |
 
 Todas derivan de `FlashpiError`. Algunos errores traen datos extra en `error.problem`, por
 ejemplo `documentId`, `limit`, `resetsAt` o `rideStatus`. Para recibir los mensajes en español:
@@ -396,6 +443,15 @@ flujo con el .p12 nuevo: Flashpi reconoce el RUC (`existingIssuer`) y `complete(
 agrega el certificado. En cambio,
 `flashpi.issuers.certificates.upload(issuer_id, {"file": ..., "password": ...})` sube un
 certificado solo para el modo de la clave que usas (pruebas o producción).
+
+Para **eliminar un certificado** que Flashpi ya no debe guardar (una firma que reemplazaste o una
+que subiste por error), llama a `flashpi.issuers.certificates.delete(issuer_id, certificate_id)`.
+Flashpi borra el .p12 y su contraseña de inmediato y devuelve el certificado con `status`
+`deleted` y `deletedAt`; sus datos públicos quedan, para que los comprobantes que firmó sigan
+siendo explicables. El emisor no firma hasta que se acepte otro certificado: si reemplazas una
+firma, sube primero la nueva. Mientras se firman comprobantes con él, o mientras sigue en
+`processing`, lanza un `ConflictError` `certificate_in_use`: intenta de nuevo en unos minutos.
+Más en [Eliminar un certificado](https://flashpi.com.ec/docs/certificates/#eliminar-un-certificado).
 
 ## Opciones
 

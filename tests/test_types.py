@@ -20,6 +20,12 @@ from flashpi.types import (
     ErrorCode,
     Event,
     EventType,
+    Export,
+    ExportDownload,
+    ExportEvent,
+    ExportEventType,
+    ExportListParams,
+    ExportStatus,
     FieldError,
     FieldErrorCode,
     IssuerOnboardingHolder,
@@ -32,6 +38,7 @@ from flashpi.types import (
     WebhookEvent,
 )
 from flashpi.types._generated import (
+    CertificateStatus,
     CertificateWarningCode,
     DocumentFailureCode,
     EventThinType,
@@ -57,7 +64,8 @@ def test_event_types_cover_every_webhook_the_api_documents() -> None:
     assert len(event_types) == len(webhooks)
     assert set(literals(EventThinType)) == webhooks
     by_group = literals(DocumentEventType) + literals(CertificateEventType)
-    assert sorted(by_group + literals(AccountEventType)) == sorted(webhooks)
+    by_group += literals(AccountEventType) + literals(ExportEventType)
+    assert sorted(by_group) == sorted(webhooks)
 
 
 def test_environments_and_list_params() -> None:
@@ -90,8 +98,57 @@ def test_knows_the_live_key_endpoint_limit_and_certificate_ruc_codes() -> None:
     assert get_args(CertificateWarningCode) == ("ruc_mismatch",)
 
 
+# Pyright refuses these assignments if a code or a type is missing from its union.
+EXPORT_AND_CERTIFICATE_ERROR_CODES: list[ErrorCode] = [
+    "certificate_in_use",
+    "export_in_progress",
+    "export_not_ready",
+    "export_expired",
+]
+EXPORT_AND_CERTIFICATE_EVENT_TYPES: list[EventType] = [
+    "certificate.deleted",
+    "export.completed",
+    "export.failed",
+]
+
+
+def test_knows_the_codes_and_events_of_exports_and_certificate_deletion() -> None:
+    assert set(EXPORT_AND_CERTIFICATE_ERROR_CODES) <= set(get_args(ErrorCode))
+    assert set(EXPORT_AND_CERTIFICATE_EVENT_TYPES) <= set(literals(EventType))
+    assert get_args(ExportEventType) == ("export.completed", "export.failed")
+    assert "certificate.deleted" in get_args(CertificateEventType)
+    assert get_args(CertificateStatus) == ("processing", "accepted", "rejected", "deleted")
+    statuses = ("queued", "processing", "completed", "failed", "expired")
+    assert get_args(ExportStatus) == statuses
+
+
+def test_an_export_always_carries_every_member() -> None:
+    assert Export.__required_keys__ == {
+        "id",
+        "issuerId",
+        "environment",
+        "status",
+        "issueDateFrom",
+        "issueDateTo",
+        "documentCount",
+        "processedCount",
+        "xmlCount",
+        "pdfCount",
+        "sizeBytes",
+        "failureCode",
+        "createdAt",
+        "startedAt",
+        "completedAt",
+        "expiresAt",
+    }
+    assert ExportDownload.__required_keys__ == {"url", "expiresAt", "filename"}
+    assert ExportListParams.__optional_keys__ == {"limit", "cursor", "issuerId", "status"}
+    assert ExportEvent.__required_keys__ == {"id", "type", "environment", "createdAt", "data"}
+
+
 def test_a_certificate_always_carries_its_warnings() -> None:
     assert "warnings" in Certificate.__required_keys__
+    assert "deletedAt" in Certificate.__required_keys__
     assert CertificateWarning.__required_keys__ == {"code", "message"}
 
 
@@ -126,6 +183,12 @@ def narrows_an_event(event: Event) -> None:
         assert_type(event["data"], Certificate)
     if event["type"] == "account.email_resumed":
         assert_type(event["data"], AccountEmailSending)
+    if event["type"] == "certificate.deleted":
+        assert_type(event["data"], Certificate)
+        assert_type(event["data"]["deletedAt"], str | None)
+    if event["type"] == "export.completed" or event["type"] == "export.failed":
+        assert_type(event, ExportEvent)
+        assert_type(event["data"], Export)
 
 
 def narrows_a_webhook(event: WebhookEvent) -> str | None:
@@ -172,6 +235,19 @@ def reads_the_sri_status(status: Status) -> dict[str, str]:
         latency = "" if sri["latencyMs"] is None else f" {sri['latencyMs']} ms"
         readings[name] = sri["status"] + latency
     return readings
+
+
+def describes_an_export(export: Export) -> str:
+    assert_type(export["status"], ExportStatus)
+    assert_type(export["documentCount"], int | None)
+    assert_type(export["processedCount"], int)
+    assert_type(export["xmlCount"], int | None)
+    assert_type(export["pdfCount"], int | None)
+    assert_type(export["sizeBytes"], int | None)
+    assert_type(export["failureCode"], str | None)
+    assert_type(export["expiresAt"], str | None)
+    total = "?" if export["documentCount"] is None else str(export["documentCount"])
+    return f"{export['status']} {export['processedCount']}/{total}"
 
 
 def keeps_field_error_codes_open(error: FieldError, problem: Problem) -> None:
@@ -236,3 +312,17 @@ def test_the_static_checks_run() -> None:
     )
     assert reads_the_sri_status(status) == {"test": "degraded 3140 ms", "production": "unknown"}
     assert xml["kind"] is None
+    export: Export = json.loads(
+        '{"status": "processing", "documentCount": null, "processedCount": 0, "xmlCount": null,'
+        ' "pdfCount": null, "sizeBytes": null, "failureCode": null, "expiresAt": null}'
+    )
+    assert describes_an_export(export) == "processing 0/?"
+    narrows_an_event(
+        {
+            "id": "1",
+            "type": "export.completed",
+            "environment": "live",
+            "createdAt": "2026-12-02T15:05:40.000Z",
+            "data": json.loads('{"status": "completed"}'),
+        }
+    )

@@ -6,7 +6,7 @@ Like the examples, this module is only type-checked, never run.
 """
 
 from flashpi import Flashpi
-from flashpi.types import CreateInvoice, Document, WebhookEvent
+from flashpi.types import CreateInvoice, Document, Export, WebhookEvent
 
 
 class Order:
@@ -29,6 +29,9 @@ order: Order
 
 document_id: str
 """The id of a document."""
+
+export: Export
+"""The export created in "Exports"."""
 
 
 def save_for_retry(body: CreateInvoice, idempotency_key: str) -> None:

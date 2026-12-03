@@ -30,6 +30,7 @@ from .resources.documents import (
     Withholdings,
 )
 from .resources.events import AsyncEvents, Events
+from .resources.exports import AsyncExports, Exports
 from .resources.issuer_onboardings import AsyncIssuerOnboardings, IssuerOnboardings
 from .resources.issuers import AsyncIssuers, Issuers
 from .resources.status import AsyncStatusResource, StatusResource
@@ -179,6 +180,9 @@ class Flashpi:
     documents: Documents
     """Every issued document: search, XML, RIDE (PDF) and email."""
 
+    exports: Exports
+    """Bulk exports of an issuer's documents as a ZIP of their XML and RIDE."""
+
     issuers: Issuers
     """Issuers (RUCs) with their establishments, emission points and certificates."""
 
@@ -189,7 +193,7 @@ class Flashpi:
     """The URLs Flashpi sends events to."""
 
     events: Events
-    """Events of documents, certificates and email sending."""
+    """Events of documents, certificates, email sending and exports."""
 
     status: StatusResource
     """The API's status."""
@@ -258,6 +262,7 @@ class Flashpi:
         self.waybills = Waybills(self._engine)
         self.withholdings = Withholdings(self._engine)
         self.documents = Documents(self._engine)
+        self.exports = Exports(self._engine)
         self.issuers = Issuers(self._engine)
         self.issuer_onboardings = IssuerOnboardings(self._engine)
         self.webhook_endpoints = WebhookEndpoints(self._engine)
@@ -323,6 +328,9 @@ class AsyncFlashpi:
     documents: AsyncDocuments
     """Every issued document: search, XML, RIDE (PDF) and email."""
 
+    exports: AsyncExports
+    """Bulk exports of an issuer's documents as a ZIP of their XML and RIDE."""
+
     issuers: AsyncIssuers
     """Issuers (RUCs) with their establishments, emission points and certificates."""
 
@@ -333,7 +341,7 @@ class AsyncFlashpi:
     """The URLs Flashpi sends events to."""
 
     events: AsyncEvents
-    """Events of documents, certificates and email sending."""
+    """Events of documents, certificates, email sending and exports."""
 
     status: AsyncStatusResource
     """The API's status."""
@@ -378,6 +386,7 @@ class AsyncFlashpi:
         self.waybills = AsyncWaybills(self._engine)
         self.withholdings = AsyncWithholdings(self._engine)
         self.documents = AsyncDocuments(self._engine)
+        self.exports = AsyncExports(self._engine)
         self.issuers = AsyncIssuers(self._engine)
         self.issuer_onboardings = AsyncIssuerOnboardings(self._engine)
         self.webhook_endpoints = AsyncWebhookEndpoints(self._engine)

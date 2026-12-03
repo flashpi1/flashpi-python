@@ -7,6 +7,32 @@ unless an entry says otherwise. Entries marked as the owner's were taken with th
 product owner; the others were chosen while porting, after the Node SDK where the owner had not
 decided, and are listed so they can be confirmed or changed before 1.0.
 
+## 2026-12-02: bulk exports and certificate deletion
+
+### The owner's decisions
+
+- **Exports.** `client.exports` has `create`, `list`, `get` and `download_link`.
+  `download_link(export_id)` returns only what the API returns (`url`, `expiresAt`, `filename`):
+  the SDK never fetches the ZIP. The READMEs show how to fetch it with a plain HTTP request
+  without the Authorization header (storage refuses a second kind of authentication, and the API
+  key must never reach it), and that the link works for 5 minutes, so a new one is asked for
+  whenever needed.
+- **No wait helper.** The SDK does not poll an export: the READMEs point to the
+  `export.completed` and `export.failed` webhooks, or to `get()`.
+- **Certificate deletion.** `issuers.certificates.delete(issuer_id, certificate_id)` returns the
+  deleted `Certificate` (status `deleted`, `deletedAt`), as the API answers 200 with it.
+
+### Chosen while porting (to confirm)
+
+- **A retried DELETE answered 404** still counts as done, but only for the deletes that return
+  nothing. Deleting a deleted certificate answers 200 with it again, so a 404 on a retry of
+  `certificates.delete()` means it never existed: it raises `NotFoundError` instead of returning
+  None where a `Certificate` is typed.
+- **Types and errors.** `flashpi.types` exports `CreateExport`, `Export`, `ExportDownload`,
+  `ExportEvent`, `ExportEventType`, `ExportListParams` and `ExportStatus`, and `EventType`
+  includes the export events. A 410 `export_expired` is a plain `APIError`, as the 402
+  `insufficient_credits` is: there is no subclass for 410.
+
 ## 2026-11-13: the Python SDK
 
 ### The owner's decisions
