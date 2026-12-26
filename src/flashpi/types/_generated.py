@@ -324,7 +324,7 @@ class CompleteIssuerOnboarding(TypedDict):
     branding: NotRequired[IssuerBrandingInput]
 
     sendEmailByDefault: NotRequired[bool]
-    """As in POST /v1/issuers. Default: `true`."""
+    """As in POST /v1/issuers. Default: `false`."""
 
 
 class IssuerBranding(TypedDict):
@@ -384,8 +384,8 @@ class Issuer(TypedDict):
 
     sendEmailByDefault: bool
     """Default of a document request's `options.sendEmail`: true emails every authorized document
-    (RIDE PDF and XML) to its buyer, false opts the issuer out. A request that sets
-    `options.sendEmail` decides for itself."""
+    (RIDE PDF and XML) to its buyer, false emails only the documents whose request asks for
+    it. A request that sets `options.sendEmail` decides for itself."""
 
     createdAt: str
     """Format: date-time."""
@@ -464,7 +464,8 @@ class DocumentOptions(TypedDict):
 
     sendEmail: NotRequired[bool]
     """Email the authorized document (PDF and XML) to the counterparty, when it has an email
-    address. Defaults to the issuer's `sendEmailByDefault` (true unless the issuer opted out)."""
+    address. Defaults to the issuer's `sendEmailByDefault` (false unless the issuer turned it
+    on)."""
 
     waitForAuthorization: NotRequired[bool]
     """Sync mode: wait for the SRI before answering. The response is 200 with the document once
@@ -784,8 +785,8 @@ class CreateIssuer(TypedDict):
 
     sendEmailByDefault: NotRequired[bool]
     """Default of a document request's `options.sendEmail`: true emails every authorized document
-    (RIDE PDF and XML) to its buyer, false opts the issuer out. A request that sets
-    `options.sendEmail` decides for itself. Default: `true`."""
+    (RIDE PDF and XML) to its buyer, false emails only the documents whose request asks for
+    it. A request that sets `options.sendEmail` decides for itself. Default: `false`."""
 
 
 class CreatePurchaseSettlement(TypedDict):
@@ -1379,8 +1380,8 @@ DocumentEmailStatus: TypeAlias = Literal[
     "complained",
     "failed",
 ]
-"""`not_requested` (opted out), `skipped` (no recipient), `queued` (sent once authorized), then
-`sent`, `delivered`, `bounced`, `complained` or `failed`."""
+"""`not_requested` (nobody asked for it), `skipped` (no recipient), `queued` (sent once
+authorized), then `sent`, `delivered`, `bounced`, `complained` or `failed`."""
 
 
 DocumentEmailWarningCode: TypeAlias = Literal["recipient_domain_typo"]
@@ -1412,8 +1413,8 @@ class DocumentEmail(TypedDict):
     """Whether the email was requested."""
 
     status: DocumentEmailStatus
-    """`not_requested` (opted out), `skipped` (no recipient), `queued` (sent once authorized),
-    then `sent`, `delivered`, `bounced`, `complained` or `failed`."""
+    """`not_requested` (nobody asked for it), `skipped` (no recipient), `queued` (sent once
+    authorized), then `sent`, `delivered`, `bounced`, `complained` or `failed`."""
 
     deliveries: list[DocumentEmailDelivery]
 
@@ -2650,8 +2651,8 @@ class UpdateIssuer(TypedDict):
 
     sendEmailByDefault: NotRequired[bool]
     """Default of a document request's `options.sendEmail`: true emails every authorized document
-    (RIDE PDF and XML) to its buyer, false opts the issuer out. A request that sets
-    `options.sendEmail` decides for itself."""
+    (RIDE PDF and XML) to its buyer, false emails only the documents whose request asks for
+    it. A request that sets `options.sendEmail` decides for itself."""
 
 
 UpdateWebhookEndpointEnabledEventsItem: TypeAlias = Literal[
