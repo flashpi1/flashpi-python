@@ -27,10 +27,12 @@ from .exports import AsyncExports, Exports
 from .issuer_onboardings import AsyncIssuerOnboardings, IssuerOnboardings
 from .issuers import (
     AsyncCertificates,
+    AsyncCertificateUploadLinks,
     AsyncEmissionPoints,
     AsyncEstablishments,
     AsyncIssuers,
     Certificates,
+    CertificateUploadLinks,
     EmissionPoints,
     Establishments,
     Issuers,
@@ -44,6 +46,7 @@ from .webhook_endpoints import (
 )
 
 __all__ = [
+    "AsyncCertificateUploadLinks",
     "AsyncCertificates",
     "AsyncCreditNotes",
     "AsyncDebitNotes",
@@ -62,6 +65,7 @@ __all__ = [
     "AsyncWebhookDeliveries",
     "AsyncWebhookEndpoints",
     "AsyncWithholdings",
+    "CertificateUploadLinks",
     "Certificates",
     "CreditNotes",
     "DebitNotes",

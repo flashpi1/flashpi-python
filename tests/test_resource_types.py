@@ -12,6 +12,7 @@ from flashpi import APIResponse, AsyncFlashpi, AsyncPage, AsyncPaginator, Flashp
 from flashpi.types import (
     Certificate,
     CertificateUpload,
+    CertificateUploadLink,
     CompletedIssuerOnboarding,
     CreateCreditNote,
     CreateExport,
@@ -49,6 +50,12 @@ def uses_the_sync_client(flashpi: Flashpi, invoice: CreateInvoice, note: CreateC
     upload: CertificateUpload = {"file": b"...", "password": "secret"}
     assert_type(flashpi.issuers.certificates.upload("id", upload), Certificate)
     assert_type(flashpi.issuers.certificates.delete("i", "c"), Certificate)
+    links = flashpi.issuers.certificate_upload_links
+    assert_type(links.create("i", idempotency_key="link-1"), CertificateUploadLink)
+    assert_type(links.list("i", {"limit": 5}), Page[CertificateUploadLink])
+    assert_type(links.get("i", "l"), CertificateUploadLink)
+    assert_type(links.revoke("i", "l"), CertificateUploadLink)
+    assert_type(links.with_response.create("i"), APIResponse[CertificateUploadLink])
     assert_type(flashpi.issuer_onboardings.create(upload), IssuerOnboarding)
     assert_type(flashpi.issuer_onboardings.complete("id"), CompletedIssuerOnboarding)
     assert_type(flashpi.webhook_endpoints.get_secret("id"), WebhookEndpointSecret)
@@ -74,6 +81,7 @@ def uses_the_sync_client(flashpi: Flashpi, invoice: CreateInvoice, note: CreateC
     flashpi.status.get(language="fr")  # pyright: ignore[reportArgumentType]
     flashpi.status.get(retries=1)  # pyright: ignore[reportCallIssue]
     flashpi.issuers.get()  # pyright: ignore[reportCallIssue]
+    links.create("i", {})  # pyright: ignore[reportCallIssue]
     flashpi.exports.list({"status": "done"})  # pyright: ignore[reportArgumentType]
     flashpi.exports.create({"issuerId": "i"})  # pyright: ignore[reportArgumentType]
 
@@ -87,6 +95,11 @@ async def uses_the_async_client(flashpi: AsyncFlashpi, invoice: CreateInvoice) -
     assert_type(await flashpi.documents.pdf("id"), bytes)
     assert_type(await flashpi.webhook_endpoints.delete("id"), None)
     assert_type(await flashpi.issuers.certificates.delete("i", "c"), Certificate)
+    links = flashpi.issuers.certificate_upload_links
+    assert_type(await links.create("i"), CertificateUploadLink)
+    assert_type(links.list("i"), AsyncPaginator[CertificateUploadLink])
+    assert_type(await links.get("i", "l"), CertificateUploadLink)
+    assert_type(await links.revoke("i", "l"), CertificateUploadLink)
     assert_type(await flashpi.exports.get("id"), Export)
     assert_type(await flashpi.exports.download_link("id"), ExportDownload)
     assert_type(flashpi.exports.list(), AsyncPaginator[Export])

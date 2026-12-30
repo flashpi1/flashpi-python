@@ -30,6 +30,9 @@ order: Order
 document_id: str
 """The id of a document."""
 
+issuer_id: str
+"""The id of an issuer."""
+
 export: Export
 """The export created in "Exports"."""
 

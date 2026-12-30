@@ -13,6 +13,8 @@ from flashpi.types import (
     Certificate,
     CertificateListParams,
     CertificateUpload,
+    CertificateUploadLink,
+    CertificateUploadLinkListParams,
     CreateEmissionPoint,
     CreateEstablishment,
     CreateIssuer,
@@ -34,6 +36,8 @@ EMISSION_POINTS = "/v1/issuers/{}/establishments/{}/emission-points"
 EMISSION_POINT = "/v1/issuers/{}/establishments/{}/emission-points/{}"
 CERTIFICATES = "/v1/issuers/{}/certificates"
 CERTIFICATE = "/v1/issuers/{}/certificates/{}"
+CERTIFICATE_UPLOAD_LINKS = "/v1/issuers/{}/certificate-upload-links"
+CERTIFICATE_UPLOAD_LINK = "/v1/issuers/{}/certificate-upload-links/{}"
 
 
 # The operations, shared by both clients.
@@ -165,6 +169,36 @@ def delete_certificate(
 ) -> RequestSpec[Certificate]:
     path = path_of(CERTIFICATE, issuer_id, certificate_id)
     return RequestSpec[Certificate](method="DELETE", path=path, options=options)
+
+
+def create_certificate_upload_link(
+    issuer_id: str, options: RequestOptions
+) -> RequestSpec[CertificateUploadLink]:
+    path = path_of(CERTIFICATE_UPLOAD_LINKS, issuer_id)
+    return RequestSpec[CertificateUploadLink](method="POST", path=path, options=options)
+
+
+def list_certificate_upload_links(
+    issuer_id: str, params: CertificateUploadLinkListParams | None, options: RequestOptions
+) -> RequestSpec[ListBody[CertificateUploadLink]]:
+    path = path_of(CERTIFICATE_UPLOAD_LINKS, issuer_id)
+    return RequestSpec[ListBody[CertificateUploadLink]](
+        method="GET", path=path, query=params, options=options
+    )
+
+
+def get_certificate_upload_link(
+    issuer_id: str, link_id: str, options: RequestOptions
+) -> RequestSpec[CertificateUploadLink]:
+    path = path_of(CERTIFICATE_UPLOAD_LINK, issuer_id, link_id)
+    return RequestSpec[CertificateUploadLink](method="GET", path=path, options=options)
+
+
+def revoke_certificate_upload_link(
+    issuer_id: str, link_id: str, options: RequestOptions
+) -> RequestSpec[CertificateUploadLink]:
+    path = path_of(CERTIFICATE_UPLOAD_LINK, issuer_id, link_id)
+    return RequestSpec[CertificateUploadLink](method="DELETE", path=path, options=options)
 
 
 # Flashpi
@@ -352,6 +386,61 @@ class CertificatesWithResponse:
         self.delete = response_wrapper(certificates.delete)
 
 
+class CertificateUploadLinks(SyncAPIResource):
+    """Links you share with the holder of an issuer's signature, who uploads the .p12 and its
+    password on a Flashpi page, with no user: neither goes through your servers."""
+
+    def create(self, issuer_id: str, **options: Unpack[RequestOptions]) -> CertificateUploadLink:
+        """Creates a link for the issuer, for the mode of the API key (test or live), and revokes
+        the one that was open for the same issuer and mode. It works 7 days and until a
+        certificate uploaded with it is accepted, which must be for the issuer's RUC; the holder
+        has 10 uploads.
+
+        Share its `url` yourself: Flashpi writes to nobody. Only this response has it, and Flashpi
+        does not keep it. So `url` is None when the SDK retried because the first response was
+        lost (the retry sends the same Idempotency-Key), and in `get()` and `list()`: create
+        another link then.
+        """
+        return self._request(create_certificate_upload_link(issuer_id, options))
+
+    def list(
+        self,
+        issuer_id: str,
+        params: CertificateUploadLinkListParams | None = None,
+        **options: Unpack[RequestOptions],
+    ) -> Page[CertificateUploadLink]:
+        """Lists the links of an issuer, newest first."""
+        return self._list(list_certificate_upload_links(issuer_id, params, options))
+
+    def get(
+        self, issuer_id: str, link_id: str, **options: Unpack[RequestOptions]
+    ) -> CertificateUploadLink:
+        """Retrieves a link: its `status`, the certificate of its last upload (`certificateId`)
+        and the authorization the holder accepted (`authorization`). To follow it without asking,
+        listen to `certificate.verified` and `certificate.pending`."""
+        return self._request(get_certificate_upload_link(issuer_id, link_id, options))
+
+    def revoke(
+        self, issuer_id: str, link_id: str, **options: Unpack[RequestOptions]
+    ) -> CertificateUploadLink:
+        """Revokes a link at once and returns it. A certificate that is already being verified
+        goes on."""
+        return self._request(revoke_certificate_upload_link(issuer_id, link_id, options))
+
+    @cached_property
+    def with_response(self) -> "CertificateUploadLinksWithResponse":
+        """The same methods, returning an `APIResponse` with the HTTP response and request id."""
+        return CertificateUploadLinksWithResponse(self)
+
+
+class CertificateUploadLinksWithResponse:
+    def __init__(self, certificate_upload_links: CertificateUploadLinks) -> None:
+        self.create = response_wrapper(certificate_upload_links.create)
+        self.list = response_wrapper(certificate_upload_links.list)
+        self.get = response_wrapper(certificate_upload_links.get)
+        self.revoke = response_wrapper(certificate_upload_links.revoke)
+
+
 class Issuers(SyncAPIResource):
     """The issuers (RUCs) of the account, with their establishments, emission points and .p12
     certificates. Needs an account-scoped API key with read_write access, also to read."""
@@ -362,10 +451,14 @@ class Issuers(SyncAPIResource):
     certificates: Certificates
     """The .p12 certificates of an issuer."""
 
+    certificate_upload_links: CertificateUploadLinks
+    """Links that let the holder of an issuer's signature upload it on a Flashpi page."""
+
     def __init__(self, engine: SyncEngine) -> None:
         super().__init__(engine)
         self.establishments = Establishments(engine)
         self.certificates = Certificates(engine)
+        self.certificate_upload_links = CertificateUploadLinks(engine)
 
     def create(self, body: CreateIssuer, **options: Unpack[RequestOptions]) -> Issuer:
         """Creates an issuer. To start from its .p12 instead, see `issuer_onboardings`."""
@@ -596,6 +689,63 @@ class AsyncCertificatesWithResponse:
         self.delete = async_response_wrapper(certificates.delete)
 
 
+class AsyncCertificateUploadLinks(AsyncAPIResource):
+    """Links you share with the holder of an issuer's signature, who uploads the .p12 and its
+    password on a Flashpi page, with no user: neither goes through your servers."""
+
+    async def create(
+        self, issuer_id: str, **options: Unpack[RequestOptions]
+    ) -> CertificateUploadLink:
+        """Creates a link for the issuer, for the mode of the API key (test or live), and revokes
+        the one that was open for the same issuer and mode. It works 7 days and until a
+        certificate uploaded with it is accepted, which must be for the issuer's RUC; the holder
+        has 10 uploads.
+
+        Share its `url` yourself: Flashpi writes to nobody. Only this response has it, and Flashpi
+        does not keep it. So `url` is None when the SDK retried because the first response was
+        lost (the retry sends the same Idempotency-Key), and in `get()` and `list()`: create
+        another link then.
+        """
+        return await self._request(create_certificate_upload_link(issuer_id, options))
+
+    def list(
+        self,
+        issuer_id: str,
+        params: CertificateUploadLinkListParams | None = None,
+        **options: Unpack[RequestOptions],
+    ) -> AsyncPaginator[CertificateUploadLink]:
+        """Lists the links of an issuer, newest first."""
+        return self._list(list_certificate_upload_links(issuer_id, params, options))
+
+    async def get(
+        self, issuer_id: str, link_id: str, **options: Unpack[RequestOptions]
+    ) -> CertificateUploadLink:
+        """Retrieves a link: its `status`, the certificate of its last upload (`certificateId`)
+        and the authorization the holder accepted (`authorization`). To follow it without asking,
+        listen to `certificate.verified` and `certificate.pending`."""
+        return await self._request(get_certificate_upload_link(issuer_id, link_id, options))
+
+    async def revoke(
+        self, issuer_id: str, link_id: str, **options: Unpack[RequestOptions]
+    ) -> CertificateUploadLink:
+        """Revokes a link at once and returns it. A certificate that is already being verified
+        goes on."""
+        return await self._request(revoke_certificate_upload_link(issuer_id, link_id, options))
+
+    @cached_property
+    def with_response(self) -> "AsyncCertificateUploadLinksWithResponse":
+        """The same methods, returning an `APIResponse` with the HTTP response and request id."""
+        return AsyncCertificateUploadLinksWithResponse(self)
+
+
+class AsyncCertificateUploadLinksWithResponse:
+    def __init__(self, certificate_upload_links: AsyncCertificateUploadLinks) -> None:
+        self.create = async_response_wrapper(certificate_upload_links.create)
+        self.list = async_response_wrapper(certificate_upload_links.list)
+        self.get = async_response_wrapper(certificate_upload_links.get)
+        self.revoke = async_response_wrapper(certificate_upload_links.revoke)
+
+
 class AsyncIssuers(AsyncAPIResource):
     """The issuers (RUCs) of the account, with their establishments, emission points and .p12
     certificates. Needs an account-scoped API key with read_write access, also to read."""
@@ -606,10 +756,14 @@ class AsyncIssuers(AsyncAPIResource):
     certificates: AsyncCertificates
     """The .p12 certificates of an issuer."""
 
+    certificate_upload_links: AsyncCertificateUploadLinks
+    """Links that let the holder of an issuer's signature upload it on a Flashpi page."""
+
     def __init__(self, engine: AsyncEngine) -> None:
         super().__init__(engine)
         self.establishments = AsyncEstablishments(engine)
         self.certificates = AsyncCertificates(engine)
+        self.certificate_upload_links = AsyncCertificateUploadLinks(engine)
 
     async def create(self, body: CreateIssuer, **options: Unpack[RequestOptions]) -> Issuer:
         """Creates an issuer. To start from its .p12 instead, see `issuer_onboardings`."""
