@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/flashpi1/flashpi-python/compare/v0.3.1...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* links to ask an issuer's holder for the signature, and the events before it expires ([f310430](https://github.com/flashpi1/flashpi-python/commit/f310430f74b57c75ee41e2468b26d60488803913))
+* links to ask an issuer's holder for the signature, and the events before it expires ([770edab](https://github.com/flashpi1/flashpi-python/commit/770edab160f24a13d7a0fda84df62b5c7eb82f5c))
+
 ## [0.3.1](https://github.com/flashpi1/flashpi-python/compare/v0.3.0...v0.3.1) (2026-12-03)
 
 
