@@ -221,6 +221,8 @@ CertificateEventType: TypeAlias = Literal[
     "certificate.revoked",
     "certificate.reactivated",
     "certificate.deleted",
+    "certificate.expiring",
+    "certificate.expired",
 ]
 
 
@@ -258,6 +260,109 @@ class CertificateList(TypedDict):
     data: list[Certificate]
 
     pagination: Pagination
+
+
+class CertificateUploadAuthorization(TypedDict):
+    """What the person who uploaded the certificate authorized, by ticking it on the page of the
+    link."""
+
+    acceptedAt: str
+    """Format: date-time."""
+
+    version: str
+    """Version of the text: the day it changed."""
+
+    text: str
+    """The exact text they accepted."""
+
+    ipAddress: str | None
+    """IP address they accepted it from; null when it is not known."""
+
+
+CertificateUploadLinkEnvironment: TypeAlias = Literal["test", "live"]
+"""Mode the uploaded certificate serves: the one of the API key that created it."""
+
+
+CertificateUploadLinkStatus: TypeAlias = Literal[
+    "active",
+    "verifying",
+    "used",
+    "expired",
+    "revoked",
+    "attempts_exhausted",
+]
+"""`active`: it takes an upload. `verifying`: the last upload is being checked. `used`: its
+certificate was accepted. `expired`: its 7 days ended. `revoked`: you revoked it or created
+another one for the same issuer and mode. `attempts_exhausted`: every upload it allowed was
+rejected."""
+
+
+class CertificateUploadLink(TypedDict):
+    """A link you share with the holder of an issuer's signature, who uploads the .p12 and its
+    password on a Flashpi page. It works 7 days and until a certificate uploaded with it is
+    accepted."""
+
+    id: str
+    """Format: uuid."""
+
+    issuerId: str
+    """Format: uuid."""
+
+    environment: CertificateUploadLinkEnvironment
+    """Mode the uploaded certificate serves: the one of the API key that created it."""
+
+    status: CertificateUploadLinkStatus
+    """`active`: it takes an upload. `verifying`: the last upload is being checked. `used`: its
+    certificate was accepted. `expired`: its 7 days ended. `revoked`: you revoked it or
+    created another one for the same issuer and mode. `attempts_exhausted`: every upload it
+    allowed was rejected."""
+
+    url: str | None
+    """The address to share. Only the response that creates the link has it: afterwards it is
+    null, also in a retry with the same Idempotency-Key, because Flashpi does not keep it. If
+    you lose it, create another link. Format: uri."""
+
+    attemptsLeft: int
+    """Uploads left, of 10. A wrong password uses one."""
+
+    certificateId: str | None
+    """The certificate of the last upload, accepted or not: read it with GET
+    /v1/issuers/{issuerId}/certificates/{id}. Null while nobody has uploaded one. Format:
+    uuid."""
+
+    authorization: CertificateUploadAuthorization | None
+    """The authorization given with the last upload."""
+
+    expiresAt: str
+    """Format: date-time."""
+
+    usedAt: str | None
+    """Format: date-time."""
+
+    revokedAt: str | None
+    """Format: date-time."""
+
+    createdAt: str
+    """Format: date-time."""
+
+
+class CertificateUploadLinkList(TypedDict):
+    """A page of certificate upload links, newest first."""
+
+    data: list[CertificateUploadLink]
+
+    pagination: Pagination
+
+
+class CertificateUploadLinksListQuery(TypedDict):
+    """The query of `certificateUploadLinksList` (GET
+    /v1/issuers/{issuerId}/certificate-upload-links)."""
+
+    limit: NotRequired[int]
+    """Maximum number of items to return. Default: `20`."""
+
+    cursor: NotRequired[str]
+    """The `pagination.nextCursor` of the previous page. Omit it for the first page."""
 
 
 class CertificatesListQuery(TypedDict):
@@ -324,7 +429,7 @@ class CompleteIssuerOnboarding(TypedDict):
     branding: NotRequired[IssuerBrandingInput]
 
     sendEmailByDefault: NotRequired[bool]
-    """As in POST /v1/issuers. Default: `true`."""
+    """As in POST /v1/issuers. Default: `false`."""
 
 
 class IssuerBranding(TypedDict):
@@ -384,8 +489,8 @@ class Issuer(TypedDict):
 
     sendEmailByDefault: bool
     """Default of a document request's `options.sendEmail`: true emails every authorized document
-    (RIDE PDF and XML) to its buyer, false opts the issuer out. A request that sets
-    `options.sendEmail` decides for itself."""
+    (RIDE PDF and XML) to its buyer, false emails only the documents whose request asks for
+    it. A request that sets `options.sendEmail` decides for itself."""
 
     createdAt: str
     """Format: date-time."""
@@ -464,7 +569,8 @@ class DocumentOptions(TypedDict):
 
     sendEmail: NotRequired[bool]
     """Email the authorized document (PDF and XML) to the counterparty, when it has an email
-    address. Defaults to the issuer's `sendEmailByDefault` (true unless the issuer opted out)."""
+    address. Defaults to the issuer's `sendEmailByDefault` (false unless the issuer turned it
+    on)."""
 
     waitForAuthorization: NotRequired[bool]
     """Sync mode: wait for the SRI before answering. The response is 200 with the document once
@@ -784,8 +890,8 @@ class CreateIssuer(TypedDict):
 
     sendEmailByDefault: NotRequired[bool]
     """Default of a document request's `options.sendEmail`: true emails every authorized document
-    (RIDE PDF and XML) to its buyer, false opts the issuer out. A request that sets
-    `options.sendEmail` decides for itself. Default: `true`."""
+    (RIDE PDF and XML) to its buyer, false emails only the documents whose request asks for
+    it. A request that sets `options.sendEmail` decides for itself. Default: `false`."""
 
 
 class CreatePurchaseSettlement(TypedDict):
@@ -1004,6 +1110,8 @@ CreateWebhookEndpointEnabledEventsItem: TypeAlias = Literal[
     "certificate.revoked",
     "certificate.reactivated",
     "certificate.deleted",
+    "certificate.expiring",
+    "certificate.expired",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -1379,8 +1487,8 @@ DocumentEmailStatus: TypeAlias = Literal[
     "complained",
     "failed",
 ]
-"""`not_requested` (opted out), `skipped` (no recipient), `queued` (sent once authorized), then
-`sent`, `delivered`, `bounced`, `complained` or `failed`."""
+"""`not_requested` (nobody asked for it), `skipped` (no recipient), `queued` (sent once
+authorized), then `sent`, `delivered`, `bounced`, `complained` or `failed`."""
 
 
 DocumentEmailWarningCode: TypeAlias = Literal["recipient_domain_typo"]
@@ -1412,8 +1520,8 @@ class DocumentEmail(TypedDict):
     """Whether the email was requested."""
 
     status: DocumentEmailStatus
-    """`not_requested` (opted out), `skipped` (no recipient), `queued` (sent once authorized),
-    then `sent`, `delivered`, `bounced`, `complained` or `failed`."""
+    """`not_requested` (nobody asked for it), `skipped` (no recipient), `queued` (sent once
+    authorized), then `sent`, `delivered`, `bounced`, `complained` or `failed`."""
 
     deliveries: list[DocumentEmailDelivery]
 
@@ -2000,6 +2108,8 @@ EventThinType: TypeAlias = Literal[
     "certificate.revoked",
     "certificate.reactivated",
     "certificate.deleted",
+    "certificate.expiring",
+    "certificate.expired",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2048,6 +2158,8 @@ EventsListQueryType: TypeAlias = Literal[
     "certificate.revoked",
     "certificate.reactivated",
     "certificate.deleted",
+    "certificate.expiring",
+    "certificate.expired",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2650,8 +2762,8 @@ class UpdateIssuer(TypedDict):
 
     sendEmailByDefault: NotRequired[bool]
     """Default of a document request's `options.sendEmail`: true emails every authorized document
-    (RIDE PDF and XML) to its buyer, false opts the issuer out. A request that sets
-    `options.sendEmail` decides for itself."""
+    (RIDE PDF and XML) to its buyer, false emails only the documents whose request asks for
+    it. A request that sets `options.sendEmail` decides for itself."""
 
 
 UpdateWebhookEndpointEnabledEventsItem: TypeAlias = Literal[
@@ -2673,6 +2785,8 @@ UpdateWebhookEndpointEnabledEventsItem: TypeAlias = Literal[
     "certificate.revoked",
     "certificate.reactivated",
     "certificate.deleted",
+    "certificate.expiring",
+    "certificate.expired",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2736,6 +2850,8 @@ WebhookDeliveryEventType: TypeAlias = Literal[
     "certificate.revoked",
     "certificate.reactivated",
     "certificate.deleted",
+    "certificate.expiring",
+    "certificate.expired",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2849,6 +2965,8 @@ WebhookDeliveryDetailEventType: TypeAlias = Literal[
     "certificate.revoked",
     "certificate.reactivated",
     "certificate.deleted",
+    "certificate.expiring",
+    "certificate.expired",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -2947,6 +3065,8 @@ WebhookEndpointEnabledEventsItem: TypeAlias = Literal[
     "certificate.revoked",
     "certificate.reactivated",
     "certificate.deleted",
+    "certificate.expiring",
+    "certificate.expired",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
@@ -3115,6 +3235,8 @@ WebhookEndpointsDeliveriesListQueryEventType: TypeAlias = Literal[
     "certificate.revoked",
     "certificate.reactivated",
     "certificate.deleted",
+    "certificate.expiring",
+    "certificate.expired",
     "document.ride.generated",
     "document.ride.failed",
     "document.email.sent",
