@@ -338,6 +338,14 @@ class TestUnwrapWebhook:
                 {"id": "cert_1", "status": "deleted", "deletedAt": "2026-12-02T15:04:11.218Z"},
             ),
             (
+                "certificate.expiring",
+                {"id": "cert_1", "status": "accepted", "validUntil": "2027-01-01T15:00:00.000Z"},
+            ),
+            (
+                "certificate.expired",
+                {"id": "cert_1", "status": "accepted", "validUntil": "2026-12-02T15:00:00.000Z"},
+            ),
+            (
                 "export.completed",
                 {"id": "exp_1", "status": "completed", "xmlCount": 120, "failureCode": None},
             ),
@@ -352,7 +360,7 @@ class TestUnwrapWebhook:
             ),
         ],
     )
-    def test_returns_the_certificate_deletion_and_export_events(
+    def test_returns_the_certificate_and_export_events(
         self, event_type: str, data: dict[str, Any]
     ) -> None:
         sent = {
@@ -373,6 +381,9 @@ class TestUnwrapWebhook:
         elif event["type"] == "certificate.deleted":
             assert_type(event["data"], Certificate)
             assert event["data"]["deletedAt"] == "2026-12-02T15:04:11.218Z"
+        elif event["type"] == "certificate.expiring" or event["type"] == "certificate.expired":
+            assert_type(event["data"], Certificate)
+            assert event["data"]["validUntil"] == data["validUntil"]
         else:
             pytest.fail(f"unexpected {event['type']}")
 

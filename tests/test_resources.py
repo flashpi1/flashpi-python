@@ -46,6 +46,7 @@ ISSUER = "iss_1"
 ESTABLISHMENT = "est_1"
 POINT = "pt_1"
 CERTIFICATE = "cert_1"
+UPLOAD_LINK = "lnk_1"
 ONBOARDING = "onb_1"
 DOCUMENT = "doc_1"
 ENDPOINT = "whe_1"
@@ -216,6 +217,31 @@ CASES = [
         "DELETE",
         f"/v1/issuers/{ISSUER}/certificates/{CERTIFICATE}",
     ),
+    Case(
+        "issuers.certificate_upload_links.create",
+        (ISSUER,),
+        "POST",
+        f"/v1/issuers/{ISSUER}/certificate-upload-links",
+    ),
+    Case(
+        "issuers.certificate_upload_links.list",
+        (ISSUER,),
+        "GET",
+        f"/v1/issuers/{ISSUER}/certificate-upload-links",
+        reply=empty_page,
+    ),
+    Case(
+        "issuers.certificate_upload_links.get",
+        (ISSUER, UPLOAD_LINK),
+        "GET",
+        f"/v1/issuers/{ISSUER}/certificate-upload-links/{UPLOAD_LINK}",
+    ),
+    Case(
+        "issuers.certificate_upload_links.revoke",
+        (ISSUER, UPLOAD_LINK),
+        "DELETE",
+        f"/v1/issuers/{ISSUER}/certificate-upload-links/{UPLOAD_LINK}",
+    ),
     Case("issuer_onboardings.get", (ONBOARDING,), "GET", f"/v1/issuer-onboardings/{ONBOARDING}"),
     Case(
         "issuer_onboardings.complete",
@@ -304,11 +330,11 @@ CASES = [
 ]
 
 
-def test_covers_the_50_operations_of_the_api() -> None:
+def test_covers_the_54_operations_of_the_api() -> None:
     # issuers.certificates.upload, issuer_onboardings.create, documents.xml and documents.pdf
     # have their own tests below; test_operations.py checks every one against the contract.
     operations = {(case.method, case.path) for case in CASES}
-    assert len(operations) + 4 == 50
+    assert len(operations) + 4 == 54
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.label or case.name)
@@ -910,6 +936,10 @@ ISSUER_CALLS: list[tuple[str, tuple[Any, ...], Callable[[], httpx.Response]]] = 
     ("issuers.certificates.list", (ISSUER,), empty_page),
     ("issuers.certificates.get", (ISSUER, CERTIFICATE), empty_object),
     ("issuers.certificates.delete", (ISSUER, CERTIFICATE), empty_object),
+    ("issuers.certificate_upload_links.create", (ISSUER,), empty_object),
+    ("issuers.certificate_upload_links.list", (ISSUER,), empty_page),
+    ("issuers.certificate_upload_links.get", (ISSUER, UPLOAD_LINK), empty_object),
+    ("issuers.certificate_upload_links.revoke", (ISSUER, UPLOAD_LINK), empty_object),
 ]
 
 
@@ -935,6 +965,7 @@ class TestIssuers:
             ("issuers.establishments.list", (ISSUER,)),
             ("issuers.establishments.emission_points.list", (ISSUER, ESTABLISHMENT)),
             ("issuers.certificates.list", (ISSUER,)),
+            ("issuers.certificate_upload_links.list", (ISSUER,)),
         ],
     )
     async def test_lists_with_paging(self, make: MakeApi, name: str, args: tuple[str, ...]) -> None:
@@ -1034,6 +1065,70 @@ class TestIssuers:
             await api.op(name, *args)
         assert caught.value.code == "live_key_required"
         assert len(api.sent) == 1
+
+
+def upload_link_body(**changes: object) -> dict[str, Any]:
+    """An open certificate upload link as the API returns it from its creation."""
+    return {
+        "id": UPLOAD_LINK,
+        "issuerId": ISSUER,
+        "environment": "live",
+        "status": "active",
+        "url": "https://flashpi.com.ec/app/certificate-upload#token=t0k3n",
+        "attemptsLeft": 10,
+        "certificateId": None,
+        "authorization": None,
+        "expiresAt": "2027-01-06T15:00:00.000Z",
+        "usedAt": None,
+        "revokedAt": None,
+        "createdAt": "2026-12-30T15:00:00.000Z",
+        **changes,
+    }
+
+
+class TestCertificateUploadLinks:
+    async def test_creates_a_link_with_its_url(self, make: MakeApi) -> None:
+        api = make(json_response(upload_link_body(), 201))
+        link = await api.op("issuers.certificate_upload_links.create", ISSUER)
+        assert link["url"] == "https://flashpi.com.ec/app/certificate-upload#token=t0k3n"
+        assert len(api.sent) == 1
+
+    @pytest.mark.parametrize(
+        "lost",
+        [lambda: httpx.ReadError("Connection reset by peer"), lambda: httpx.Response(503)],
+        ids=["network error", "503"],
+    )
+    async def test_has_no_url_when_the_first_response_was_lost_and_the_sdk_retried(
+        self, make: MakeApi, lost: Callable[[], Exception | httpx.Response]
+    ) -> None:
+        api = make(lost(), json_response(upload_link_body(url=None), 201))
+        link = await api.op("issuers.certificate_upload_links.create", ISSUER)
+        assert (link["id"], link["url"]) == (UPLOAD_LINK, None)
+        assert [request.method for request in api.sent] == ["POST", "POST"]
+        assert len({request.headers["idempotency-key"] for request in api.sent}) == 1
+
+    async def test_reads_the_authorization_the_holder_accepted(self, make: MakeApi) -> None:
+        authorization = {
+            "acceptedAt": "2026-12-31T10:00:00.000Z",
+            "version": "2026-12-30",
+            "text": "Autorizo a Ofertas S.A. a guardar esta firma.",
+            "ipAddress": "203.0.113.7",
+        }
+        used = upload_link_body(
+            url=None, status="used", certificateId=CERTIFICATE, authorization=authorization
+        )
+        api = make(json_response(used))
+        link = await api.op("issuers.certificate_upload_links.get", ISSUER, UPLOAD_LINK)
+        assert (link["status"], link["certificateId"]) == ("used", CERTIFICATE)
+        assert link["authorization"] == authorization
+
+    async def test_revokes_a_link_and_returns_it(self, make: MakeApi) -> None:
+        revoked = upload_link_body(url=None, status="revoked", revokedAt="2026-12-30T16:00:00.000Z")
+        api = make(json_response(revoked))
+        link = await api.op("issuers.certificate_upload_links.revoke", ISSUER, UPLOAD_LINK)
+        assert link == revoked
+        assert api.sent[0].content == b""
+        assert "idempotency-key" not in api.sent[0].headers
 
 
 class TestIssuerOnboardings:

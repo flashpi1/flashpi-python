@@ -45,6 +45,10 @@ OPERATIONS: dict[str, str] = {
     "certificatesList": "issuers.certificates.list",
     "certificatesGet": "issuers.certificates.get",
     "certificatesDelete": "issuers.certificates.delete",
+    "certificateUploadLinksCreate": "issuers.certificate_upload_links.create",
+    "certificateUploadLinksList": "issuers.certificate_upload_links.list",
+    "certificateUploadLinksGet": "issuers.certificate_upload_links.get",
+    "certificateUploadLinksRevoke": "issuers.certificate_upload_links.revoke",
     "issuerOnboardingsCreate": "issuer_onboardings.create",
     "issuerOnboardingsGet": "issuer_onboardings.get",
     "issuerOnboardingsComplete": "issuer_onboardings.complete",
@@ -195,7 +199,7 @@ def clients() -> Iterator[tuple[Flashpi, AsyncFlashpi]]:
 
 def test_maps_every_operation_of_the_contract_to_its_own_method() -> None:
     assert sorted(OPERATIONS) == sorted(CONTRACT_OPERATIONS)
-    assert len(CONTRACT_OPERATIONS) == 50
+    assert len(CONTRACT_OPERATIONS) == 54
     assert len(set(OPERATIONS.values())) == len(OPERATIONS)
 
 

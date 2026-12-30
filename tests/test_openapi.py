@@ -246,6 +246,7 @@ def test_each_list_query_is_a_typed_dict_of_optional_members() -> None:
     }
     with_query = {name: parameters for name, parameters in queries.items() if parameters}
     assert sorted(with_query) == [
+        "certificateUploadLinksList",
         "certificatesList",
         "documentsList",
         "emissionPointsList",

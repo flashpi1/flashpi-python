@@ -20,6 +20,9 @@ from ._generated import (
     CertificateRejection,
     CertificateRevocation,
     CertificatesListQuery,
+    CertificateUploadAuthorization,
+    CertificateUploadLink,
+    CertificateUploadLinksListQuery,
     CertificateWarning,
     CompletedIssuerOnboarding,
     CompleteIssuerOnboarding,
@@ -193,6 +196,9 @@ EmissionPointListParams: TypeAlias = EmissionPointsListQuery
 CertificateListParams: TypeAlias = CertificatesListQuery
 """Paging of `issuers.certificates.list()`."""
 
+CertificateUploadLinkListParams: TypeAlias = CertificateUploadLinksListQuery
+"""Paging of `issuers.certificate_upload_links.list()`."""
+
 WebhookEndpointListParams: TypeAlias = WebhookEndpointsListQuery
 """Paging of `webhook_endpoints.list()`."""
 
@@ -243,6 +249,9 @@ __all__ = [
     "CertificateRejection",
     "CertificateRevocation",
     "CertificateUpload",
+    "CertificateUploadAuthorization",
+    "CertificateUploadLink",
+    "CertificateUploadLinkListParams",
     "CertificateWarning",
     "CompleteIssuerOnboarding",
     "CompletedIssuerOnboarding",

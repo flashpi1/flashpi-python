@@ -11,6 +11,9 @@ from flashpi.types import (
     ApiFieldErrorCode,
     Certificate,
     CertificateEventType,
+    CertificateUploadAuthorization,
+    CertificateUploadLink,
+    CertificateUploadLinkListParams,
     CertificateWarning,
     Document,
     DocumentEventType,
@@ -40,8 +43,11 @@ from flashpi.types import (
 )
 from flashpi.types._generated import (
     CertificateStatus,
+    CertificateUploadLinkStatus,
     CertificateWarningCode,
+    CreateWebhookEndpointEnabledEventsItem,
     DocumentFailureCode,
+    EventsListQueryType,
     EventThinType,
     SriEnvironmentStatusStatus,
 )
@@ -123,6 +129,24 @@ def test_knows_the_codes_and_events_of_exports_and_certificate_deletion() -> Non
     assert get_args(ExportStatus) == statuses
 
 
+# Pyright refuses these assignments if a type is missing from its union.
+CERTIFICATE_EXPIRY_EVENT_TYPES: list[CertificateEventType] = [
+    "certificate.expiring",
+    "certificate.expired",
+]
+
+
+def test_knows_the_events_of_a_certificate_that_expires_everywhere_events_are_named() -> None:
+    for union in (
+        CertificateEventType,
+        EventType,
+        EventThinType,
+        EventsListQueryType,
+        CreateWebhookEndpointEnabledEventsItem,
+    ):
+        assert set(CERTIFICATE_EXPIRY_EVENT_TYPES) <= set(literals(union))
+
+
 # Pyright refuses these assignments if a code is missing from its union, or if an income tax
 # withholding needed its rate.
 CERTIFICATE_ERROR_CODES: list[ErrorCode] = [
@@ -178,6 +202,38 @@ def test_a_certificate_always_carries_its_warnings() -> None:
     assert CertificateWarning.__required_keys__ == {"code", "message"}
 
 
+def test_a_certificate_upload_link_always_carries_every_member() -> None:
+    assert CertificateUploadLink.__required_keys__ == {
+        "id",
+        "issuerId",
+        "environment",
+        "status",
+        "url",
+        "attemptsLeft",
+        "certificateId",
+        "authorization",
+        "expiresAt",
+        "usedAt",
+        "revokedAt",
+        "createdAt",
+    }
+    assert get_args(CertificateUploadLinkStatus) == (
+        "active",
+        "verifying",
+        "used",
+        "expired",
+        "revoked",
+        "attempts_exhausted",
+    )
+    assert CertificateUploadAuthorization.__required_keys__ == {
+        "acceptedAt",
+        "version",
+        "text",
+        "ipAddress",
+    }
+    assert CertificateUploadLinkListParams.__optional_keys__ == {"limit", "cursor"}
+
+
 def test_an_onboarding_holder_always_carries_its_company_and_job_title() -> None:
     assert IssuerOnboardingHolder.__required_keys__ == {
         "commonName",
@@ -212,6 +268,8 @@ def narrows_an_event(event: Event) -> None:
     if event["type"] == "certificate.deleted":
         assert_type(event["data"], Certificate)
         assert_type(event["data"]["deletedAt"], str | None)
+    if event["type"] == "certificate.expiring" or event["type"] == "certificate.expired":
+        assert_type(event["data"], Certificate)
     if event["type"] == "export.completed" or event["type"] == "export.failed":
         assert_type(event, ExportEvent)
         assert_type(event["data"], Export)
@@ -239,6 +297,15 @@ def reads_certificate_warnings(certificate: Certificate) -> list[str]:
         assert_type(warning["code"], CertificateWarningCode)
         assert_type(warning["message"], str)
     return [f"{warning['code']}: {warning['message']}" for warning in certificate["warnings"]]
+
+
+def reads_a_certificate_upload_link(link: CertificateUploadLink) -> str | None:
+    assert_type(link["status"], CertificateUploadLinkStatus)
+    assert_type(link["url"], str | None)
+    assert_type(link["certificateId"], str | None)
+    assert_type(link["authorization"], CertificateUploadAuthorization | None)
+    authorization = link["authorization"]
+    return authorization["text"] if authorization else link["url"]
 
 
 def names_the_company_of_a_holder(holder: IssuerOnboardingHolder) -> str | None:
@@ -313,6 +380,10 @@ def test_the_static_checks_run() -> None:
         '{"id": "1", "status": "accepted", "warnings": [{"code": "ruc_mismatch", "message": "M"}]}'
     )
     assert reads_certificate_warnings(certificate) == ["ruc_mismatch: M"]
+    link: CertificateUploadLink = json.loads(
+        '{"status": "active", "url": "https://x", "certificateId": null, "authorization": null}'
+    )
+    assert reads_a_certificate_upload_link(link) == "https://x"
     holder: IssuerOnboardingHolder = {
         "commonName": "MARIA PEREZ",
         "organization": "SECURITY DATA S.A.",
